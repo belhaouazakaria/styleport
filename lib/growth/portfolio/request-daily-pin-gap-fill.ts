@@ -18,13 +18,14 @@ import { readDailyRotation } from "@/lib/growth/portfolio/daily-rotation-store";
 import { prisma } from "@/lib/prisma";
 import { growthBudgetUtcWindows } from "@/lib/growth/economics/budget-policy";
 import { diversifyTargets } from "@/lib/growth/viral/target-diversity";
+import { countMissingSourceDrafts } from "@/lib/growth/viral/daily-source-drafts";
 
 const MIN_DESCRIPTION_LENGTH = 40;
 /**
  * Queue only today's missing SayTwist creative drafts. Every result remains a
  * draft for owner review; this function never approves or publishes a Pin.
  */
-export async function requestDailyPinGapFill(now = new Date()) {
+async function requestNativeGapFill(now = new Date()) {
   const day = new Date(now);
   day.setUTCHours(0, 0, 0, 0);
   const dayEnd = new Date(day.getTime() + 86_400_000);
@@ -347,5 +348,60 @@ export async function requestDailyPinGapFill(now = new Date()) {
     gap: remainingGap,
     available: readyForReview + inFlight,
     errors,
+  };
+}
+
+/**
+ * Fill everything missing for today: SayTwist originals (translator Pins) and
+ * the anythingtranslate share. Every result is still a draft for owner review.
+ */
+export async function requestDailyPinGapFill(now = new Date()) {
+  const native = await requestNativeGapFill(now);
+  let sourceMissing = 0;
+  try {
+    sourceMissing = await countMissingSourceDrafts(now);
+  } catch {
+    sourceMissing = 0;
+  }
+  if (
+    !sourceMissing ||
+    !["ALREADY_FULL", "ALREADY_IN_REVIEW_OR_PREPARATION", "NO_QUALIFIED_TARGET"].includes(
+      native.status,
+    )
+  ) {
+    // A native request already starts the isolated worker, which also fills
+    // the source share in the same run.
+    return native.status === "PROCESSING"
+      ? { ...native, sourceMissing }
+      : { ...native, sourceMissing: 0 };
+  }
+  if (!(await isManualGapFillWorkerAvailable())) {
+    return {
+      status: "GENERATION_FAILED" as const,
+      created: 0,
+      gap: native.gap,
+      available: 0,
+      sourceMissing,
+      errors: ["The isolated Growth worker is not installed or is out of date."],
+    };
+  }
+  const requestId = randomUUID();
+  await prisma.growthActivity.create({
+    data: {
+      actorKind: "SYSTEM",
+      entityType: "GrowthManualGapFill",
+      entityId: requestId,
+      action: "MANUAL_GAP_FILL_SOURCE_REQUESTED",
+      summary: { day: now.toISOString().slice(0, 10), sourceMissing },
+    },
+  });
+  await triggerManualGapFillWorker(requestId);
+  return {
+    status: "PROCESSING" as const,
+    requestId,
+    jobIds: [] as string[],
+    created: 0,
+    gap: native.gap,
+    sourceMissing,
   };
 }

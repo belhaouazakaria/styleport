@@ -9,7 +9,10 @@ const mocks = vi.hoisted(() => ({
   countBlockingGrowthJobs: vi.fn(),
   readDailyRotation: vi.fn(),
   revokeGrowthWorkerActivation: vi.fn(),
+  prepareDailySourceCreativeDrafts: vi.fn(),
+  countMissingSourceDrafts: vi.fn(),
   prisma: {
+    growthActivity: { findFirst: vi.fn() },
     growthJob: { findMany: vi.fn(), findUnique: vi.fn() },
     growthPinCandidate: { findUnique: vi.fn() },
     growthSettings: { findUnique: vi.fn(), updateMany: vi.fn() },
@@ -35,6 +38,10 @@ vi.mock("@/lib/growth/settings", () => ({
   revokeGrowthWorkerActivation: mocks.revokeGrowthWorkerActivation,
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
+vi.mock("@/lib/growth/viral/daily-source-drafts", () => ({
+  prepareDailySourceCreativeDrafts: mocks.prepareDailySourceCreativeDrafts,
+  countMissingSourceDrafts: mocks.countMissingSourceDrafts,
+}));
 
 import {
   GrowthCreativeDestinationKind,
@@ -65,6 +72,12 @@ describe("isolated manual Growth gap-fill worker", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.prisma.growthActivity.findFirst.mockResolvedValue(null);
+    mocks.countMissingSourceDrafts.mockResolvedValue(0);
+    mocks.prepareDailySourceCreativeDrafts.mockResolvedValue({
+      status: "SATISFIED",
+      created: 0,
+    });
     Object.assign(process.env, {
       APP_BASE_URL: "https://saytwist.com",
       GROWTH_MANUAL_GAP_FILL_ENABLED: "true",
@@ -111,7 +124,7 @@ describe("isolated manual Growth gap-fill worker", () => {
   it("claims and runs only the tagged exact Creative Lab job under a short lease", async () => {
     await expect(
       runManualGapFillRequest(requestId, new Date("2026-11-20T12:00:00Z")),
-    ).resolves.toEqual({ completed: 1 });
+    ).resolves.toEqual({ completed: 1, sourceCreated: 0 });
 
     expect(mocks.claimGrowthJobs).toHaveBeenCalledWith({
       workerId: `manual-gap-fill:${requestId}`,
@@ -141,5 +154,42 @@ describe("isolated manual Growth gap-fill worker", () => {
       runManualGapFillRequest(requestId, new Date("2026-11-20T12:00:00Z")),
     ).rejects.toThrow("MANUAL_GAP_FILL_RUNTIME_INVALID");
     expect(mocks.claimGrowthJobs).not.toHaveBeenCalled();
+  });
+
+  it("runs a source-only request and prepares the missing anythingtranslate drafts", async () => {
+    mocks.prisma.growthJob.findMany.mockResolvedValue([]);
+    mocks.prisma.growthActivity.findFirst.mockResolvedValue({ id: "marker" });
+    mocks.readDailyRotation.mockResolvedValue({ accountId: "saytwist", original: 3 });
+    mocks.prisma.growthSettings.findUnique.mockResolvedValue({
+      enabled: false,
+      attributionEnabled: false,
+      workerActivationExpiresAt: null,
+    });
+    mocks.countBlockingGrowthJobs.mockResolvedValue(0);
+    mocks.prisma.growthSettings.updateMany.mockResolvedValue({ count: 1 });
+    mocks.countMissingSourceDrafts
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(1);
+    mocks.prepareDailySourceCreativeDrafts
+      .mockResolvedValueOnce({ status: "PREPARED", created: 1 })
+      .mockResolvedValueOnce({ status: "PREPARED", created: 1 });
+
+    const result = await runManualGapFillRequest(
+      requestId,
+      new Date("2026-11-20T12:00:00Z"),
+    );
+
+    expect(result).toEqual({ completed: 0, sourceCreated: 2 });
+    expect(mocks.prepareDailySourceCreativeDrafts).toHaveBeenCalledWith(
+      expect.any(Date),
+      true,
+    );
+  });
+
+  it("refuses a request with neither tagged jobs nor a source marker", async () => {
+    mocks.prisma.growthJob.findMany.mockResolvedValue([]);
+    await expect(
+      runManualGapFillRequest(requestId, new Date("2026-11-20T12:00:00Z")),
+    ).rejects.toThrow("MANUAL_GAP_FILL_SCOPE_INVALID");
   });
 });

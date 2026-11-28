@@ -16,6 +16,10 @@ import { countBlockingGrowthJobs } from "@/lib/growth/operations/approved-public
 import { readDailyRotation } from "@/lib/growth/portfolio/daily-rotation-store";
 import { revokeGrowthWorkerActivation } from "@/lib/growth/settings";
 import { prisma } from "@/lib/prisma";
+import {
+  countMissingSourceDrafts,
+  prepareDailySourceCreativeDrafts,
+} from "@/lib/growth/viral/daily-source-drafts";
 
 const LEASE_MS = 270_000;
 const REQUEST_ID = /^[0-9a-f-]{36}$/i;
@@ -56,7 +60,16 @@ export async function runManualGapFillRequest(
     const payload = job.payload as { manualGapFillRequestId?: unknown } | null;
     return payload?.manualGapFillRequestId === requestId;
   });
-  if (!jobs.length || jobs.length > 3)
+  const sourceMarker = await prisma.growthActivity.findFirst({
+    where: {
+      entityType: "GrowthManualGapFill",
+      entityId: requestId,
+      action: "MANUAL_GAP_FILL_SOURCE_REQUESTED",
+      createdAt: { gte: new Date(now.getTime() - 30 * 60_000) },
+    },
+    select: { id: true },
+  });
+  if ((!jobs.length && !sourceMarker) || jobs.length > 3)
     throw new Error("MANUAL_GAP_FILL_SCOPE_INVALID");
   const today = new Date(now);
   today.setUTCHours(0, 0, 0, 0);
@@ -170,7 +183,64 @@ export async function runManualGapFillRequest(
     completed++;
   }
   if (completed !== jobs.length) throw new Error("MANUAL_GAP_FILL_INCOMPLETE");
-  return { completed };
+  const sourceCreated = await fillSourceShare(jobIds);
+  return { completed, sourceCreated };
+}
+
+/**
+ * Prepare today's missing anythingtranslate drafts inside the same guarded,
+ * leased runtime. The daily-source-drafts function re-derives how many are
+ * missing (rejected drafts excluded), so this can never exceed the day's share.
+ */
+async function fillSourceShare(jobIds: string[]) {
+  let created = 0;
+  for (let i = 0; i < 2; i++) {
+    if ((await countMissingSourceDrafts(new Date())) <= 0) break;
+    const [settings, blockers] = await Promise.all([
+      prisma.growthSettings.findUnique({
+        where: { id: "global" },
+        select: {
+          enabled: true,
+          attributionEnabled: true,
+          workerActivationExpiresAt: true,
+        },
+      }),
+      countBlockingGrowthJobs(prisma, jobIds),
+    ]);
+    if (
+      !settings ||
+      settings.enabled ||
+      settings.attributionEnabled ||
+      settings.workerActivationExpiresAt !== null ||
+      blockers !== 0
+    ) {
+      throw new Error("MANUAL_GAP_FILL_GROWTH_NOT_IDLE");
+    }
+    const deadline = new Date(Date.now() + LEASE_MS);
+    const admitted = await prisma.growthSettings.updateMany({
+      where: {
+        id: "global",
+        enabled: false,
+        attributionEnabled: false,
+        workerActivationExpiresAt: null,
+      },
+      data: {
+        enabled: true,
+        workerActivationExpiresAt: deadline,
+        configVersion: { increment: 1 },
+      },
+    });
+    if (admitted.count !== 1) throw new Error("MANUAL_GAP_FILL_LEASE_RACE");
+    let step;
+    try {
+      step = await prepareDailySourceCreativeDrafts(new Date(), true);
+    } finally {
+      await revokeGrowthWorkerActivation(deadline);
+    }
+    if (step.status !== "PREPARED") break;
+    created += step.created;
+  }
+  return created;
 }
 
 async function main() {

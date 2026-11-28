@@ -155,7 +155,11 @@ export function GrowthOverviewPanels({
           result.error?.message || "Pin drafts could not be requested.",
         );
       }
-      if (result.status === "PROCESSING") {
+      if (result.status === "PROCESSING" && !result.jobIds?.length) {
+        setGapFillMessage(
+          `Generating ${result.sourceMissing || 1} anythingtranslate Pin ${result.sourceMissing === 1 ? "design" : "designs"}. They appear in Growth reviews in a few minutes; approve them to schedule today.`,
+        );
+      } else if (result.status === "PROCESSING") {
         setGapFillMessage(
           `Generating ${result.jobIds.length} Pin ${result.jobIds.length === 1 ? "design" : "designs"} for review…`,
         );
