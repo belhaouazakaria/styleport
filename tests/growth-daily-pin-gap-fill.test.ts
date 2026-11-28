@@ -110,6 +110,44 @@ describe("manual daily SayTwist Pin gap fill", () => {
     );
   });
 
+  it("fills the slot with an existing translator when no new one exists today", async () => {
+    const existing = {
+      id: "older-translator",
+      slug: "older-translator",
+      shortDescription: "An older translator with a useful description.",
+      createdAt: new Date("2026-10-01T08:00:00Z"),
+      editorialExamples: [
+        { originalText: "hello there", transformedText: "good day" },
+      ],
+      growthPinCandidates: [],
+    };
+    // First findMany call: translators created today (none); second: targets.
+    mocks.prisma.translator.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([existing]);
+    mocks.enqueueCreativeGeneration.mockResolvedValue({
+      created: true,
+      job: {
+        id: "creative-job-2",
+        status: GrowthJobStatus.PENDING,
+        payload: {
+          targetKind: "TRANSLATOR",
+          targetId: "older-translator",
+          accountId: "saytwist",
+        },
+      },
+    });
+
+    const result = await requestDailyPinGapFill(
+      new Date("2026-11-20T12:00:00Z"),
+    );
+
+    expect(result).toMatchObject({
+      status: "PROCESSING",
+      jobIds: ["creative-job-2"],
+    });
+  });
+
   it("does not claim or publish a Pin from the web request", async () => {
     await requestDailyPinGapFill(new Date("2026-11-20T12:00:00Z"));
 

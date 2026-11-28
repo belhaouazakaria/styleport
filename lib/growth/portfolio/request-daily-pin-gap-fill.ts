@@ -235,15 +235,13 @@ export async function requestDailyPinGapFill(now = new Date()) {
     dailyPreference?.newTranslatorPins ?? 1,
     remaining,
   );
-  const existingTargetCount = Math.min(
-    dailyPreference?.existingTranslatorPins ?? 2,
-    Math.max(0, remaining - newTargetCount),
-  );
-  // Preserve the configured new/existing mix when those target classes exist;
-  // an unmet new-translator target is reported as a remaining gap, not silently
-  // substituted with an unrelated translator.
+  const newSelectedCount = Math.min(newTargetCount, newTargets.length);
+  // Keep the configured new/existing mix when new translators exist. When no
+  // new translator is available today, existing ones fill those slots so the
+  // daily quota is still met (the owner approves every draft anyway).
+  const existingTargetCount = Math.max(0, remaining - newSelectedCount);
   const selected = [
-    ...newTargets.slice(0, newTargetCount),
+    ...newTargets.slice(0, newSelectedCount),
     ...spreadExisting.slice(0, existingTargetCount),
   ];
 
