@@ -176,3 +176,26 @@ it("rechecks both channels under the approval lock", async () => {
     }),
   );
 });
+
+import { fallbackSlotToday } from "@/lib/growth/approvals/scheduling";
+
+describe("fallbackSlotToday", () => {
+  const at = (h: number, m = 0) => new Date(Date.UTC(2026, 10, 28, h, m));
+  const end = new Date(Date.UTC(2026, 10, 29));
+
+  it("uses another time today when the preset windows are all taken", () => {
+    const slot = fallbackSlotToday(at(18, 15), end, [
+      { scheduledAt: at(23) },
+    ]);
+    expect(slot).toEqual(at(18, 30));
+  });
+
+  it("keeps an hour away from every other Pin", () => {
+    const slot = fallbackSlotToday(at(22, 30), end, [{ scheduledAt: at(23) }]);
+    expect(slot).toBeNull();
+  });
+
+  it("never runs past the end of the day", () => {
+    expect(fallbackSlotToday(at(23, 40), end, [])).toBeNull();
+  });
+});

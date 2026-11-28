@@ -52,7 +52,13 @@ export async function prepareDailySourceCreativeDrafts(
   const start = new Date(day + "T00:00:00.000Z");
   const end = new Date(start.getTime() + 86_400_000);
   const already = await prisma.growthViralPinTest.count({
-    where: { channel: "SOURCE", createdAt: { gte: start, lt: end } },
+    // Rejected drafts do not count: a rejected idea must be replaced so the
+    // day's allocation still fills.
+    where: {
+      channel: "SOURCE",
+      status: { not: "CANCELLED" },
+      createdAt: { gte: start, lt: end },
+    },
   });
   const remaining = Math.max(0, rotation.source - already);
   if (remaining === 0)
@@ -150,4 +156,27 @@ export async function prepareDailySourceCreativeDrafts(
     pinterestWrites: 0,
     aiCalls: created,
   };
+}
+
+/** Source drafts still missing today (rejected drafts do not count). */
+export async function countMissingSourceDrafts(now: Date) {
+  const day = new Date(now);
+  day.setUTCHours(0, 0, 0, 0);
+  const dayEnd = new Date(day.getTime() + 86_400_000);
+  const [policy, rotation] = await Promise.all([
+    prisma.growthViralProgramSettings.findUnique({
+      where: { id: "global" },
+      select: { mode: true },
+    }),
+    readDailyRotation(day),
+  ]);
+  if (policy?.mode !== "ACTIVE" || !rotation.accountId) return 0;
+  const have = await prisma.growthViralPinTest.count({
+    where: {
+      channel: "SOURCE",
+      status: { not: "CANCELLED" },
+      createdAt: { gte: day, lt: dayEnd },
+    },
+  });
+  return Math.max(0, rotation.source - have);
 }

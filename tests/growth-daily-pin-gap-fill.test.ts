@@ -6,7 +6,9 @@ const mocks = vi.hoisted(() => ({
   enqueueCreativeGeneration: vi.fn(),
   getGrowthPublishingOverview: vi.fn(),
   readDailyRotation: vi.fn(),
+  countMissingSourceDrafts: vi.fn(),
   prisma: {
+    growthActivity: { create: vi.fn() },
     growthPinCandidate: { findMany: vi.fn(), findUnique: vi.fn() },
     growthJob: { findMany: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn() },
     growthDailyCadencePreference: { findUnique: vi.fn() },
@@ -30,6 +32,9 @@ vi.mock("@/lib/growth/portfolio/daily-rotation-store", () => ({
   readDailyRotation: mocks.readDailyRotation,
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
+vi.mock("@/lib/growth/viral/daily-source-drafts", () => ({
+  countMissingSourceDrafts: mocks.countMissingSourceDrafts,
+}));
 
 import { GrowthJobStatus } from "@prisma/client";
 import { requestDailyPinGapFill } from "@/lib/growth/portfolio/request-daily-pin-gap-fill";
@@ -37,6 +42,7 @@ import { requestDailyPinGapFill } from "@/lib/growth/portfolio/request-daily-pin
 describe("manual daily SayTwist Pin gap fill", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.countMissingSourceDrafts.mockResolvedValue(0);
     mocks.isManualGapFillWorkerAvailable.mockResolvedValue(true);
     mocks.triggerManualGapFillWorker.mockResolvedValue(undefined);
     mocks.readDailyRotation.mockResolvedValue({
@@ -146,6 +152,34 @@ describe("manual daily SayTwist Pin gap fill", () => {
       status: "PROCESSING",
       jobIds: ["creative-job-2"],
     });
+  });
+
+  it("fills the anythingtranslate share even when SayTwist's own Pins are already covered", async () => {
+    mocks.getGrowthPublishingOverview.mockResolvedValue({
+      nativeCap: 1,
+      nativeAllocated: 1,
+    });
+    mocks.countMissingSourceDrafts.mockResolvedValue(2);
+
+    const result = await requestDailyPinGapFill(
+      new Date("2026-11-20T12:00:00Z"),
+    );
+
+    expect(result).toMatchObject({
+      status: "PROCESSING",
+      jobIds: [],
+      sourceMissing: 2,
+    });
+    expect(mocks.prisma.growthActivity.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: "MANUAL_GAP_FILL_SOURCE_REQUESTED",
+        }),
+      }),
+    );
+    expect(mocks.triggerManualGapFillWorker).toHaveBeenCalledWith(
+      (result as { requestId: string }).requestId,
+    );
   });
 
   it("does not claim or publish a Pin from the web request", async () => {

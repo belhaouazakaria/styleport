@@ -5,6 +5,33 @@ import { readDailyRotation } from "@/lib/growth/portfolio/daily-rotation-store";
 import { recommendPublicationTiming } from "@/lib/growth/publishing/service";
 import { controlledSlotsBetween } from "@/lib/growth/publishing/timing";
 
+/**
+ * Last resort for a day that still needs pins: any half-hour mark between
+ * `from` and 30 minutes before `end` that keeps a minimum gap to every other
+ * pin. Used only when the preferred windows are all taken, so a day with a
+ * missing pin is filled instead of pushed to a later day.
+ */
+export function fallbackSlotToday(
+  from: Date,
+  end: Date,
+  taken: { scheduledAt: Date | null }[],
+  minGapMs = 60 * 60000,
+  candidates?: Date[],
+): Date | null {
+  const free = (at: Date) =>
+    !taken.some(
+      (p) =>
+        p.scheduledAt && Math.abs(p.scheduledAt.getTime() - at.getTime()) < minGapMs,
+    );
+  if (candidates) return candidates.find(free) ?? null;
+  const half = 30 * 60000;
+  const limit = end.getTime() - half;
+  for (let t = Math.ceil(from.getTime() / half) * half; t <= limit; t += half) {
+    if (free(new Date(t))) return new Date(t);
+  }
+  return null;
+}
+
 /** Recommendations consume no quota. Approval atomically rechecks all caps.
  * Account and destination are fixed before offering the review. */
 export async function recommendReviewSchedule(
@@ -117,6 +144,14 @@ export async function recommendReviewSchedule(
           return slot;
         }
       }
+      const sourceFallback = fallbackSlotToday(
+        notBefore,
+        end,
+        [...native, ...sources],
+        60 * 60000,
+        sourceDispatchSlots(day, notBefore),
+      );
+      if (sourceFallback && offset === 0) return sourceFallback;
       continue;
     }
     let timing = await recommendPublicationTiming(
@@ -158,6 +193,8 @@ export async function recommendReviewSchedule(
         new Date(timing.scheduledAt.getTime() + 90 * 60000),
       );
     }
+    const fallback = fallbackSlotToday(notBefore, end, [...native, ...sources]);
+    if (fallback && offset === 0) return fallback;
     continue;
   }
   throw Error("REVIEW_NO_SAFE_SLOT");
