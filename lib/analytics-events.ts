@@ -28,3 +28,17 @@ export function trackTranslationCompleted(params: { translatorSlug: string; mode
     // Analytics must never affect the translation flow.
   }
 }
+
+/**
+ * Generic GA4 event for the growth features (next-style chips, install prompt,
+ * push opt-in). Parameters must never contain user text. Safe when GA4 is
+ * blocked or not loaded.
+ */
+export function trackGrowthEvent(name: string, params: Record<string, string | number> = {}) {
+  try {
+    if (typeof window === "undefined" || typeof window.gtag !== "function") return;
+    window.gtag("event", name, params);
+  } catch {
+    // Analytics must never affect the page.
+  }
+}

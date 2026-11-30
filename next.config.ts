@@ -110,6 +110,15 @@ const nextConfig: NextConfig = {
           isProduction ? true : header.key !== "Strict-Transport-Security",
         ),
       },
+      // The push service worker must always be revalidated so updates reach
+      // every visitor; it is the only file allowed to be served as a worker.
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+        ],
+      },
       // Keep authenticated and authentication-related routes on the original
       // tighter policy. Next.js applies the later matching header last.
       ...["/admin/:path*", "/api/:path*", "/login"].map((source) => ({

@@ -192,7 +192,19 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
 
         {needsLanguageAccuracyNotice(translator.slug) ? <LanguageAccuracyNotice name={translator.name} /> : null}
 
-        <TranslatorCard translator={translator} shareUrl={shareUrl} pinImageUrl={pinImageUrl} attributionEnabled={attributionEnabled} />
+        <TranslatorCard
+          translator={translator}
+          shareUrl={shareUrl}
+          pinImageUrl={pinImageUrl}
+          attributionEnabled={attributionEnabled}
+          nextStyles={relatedTranslators.slice(0, 6).map((item) => ({ slug: item.slug, name: item.name }))}
+        />
+
+        {ads.length > 1 ? (
+          <section className="mx-auto mt-6 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+            <AdSlot placement={ads[1]} adSenseClientId={settings.adSenseClientId} />
+          </section>
+        ) : null}
 
         {pageBlocks && pageLayout ? (
           <TranslatorPageSections page={pageBlocks} layout={pageLayout} editorial={translator.editorial} />
