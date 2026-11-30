@@ -1,21 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 import { trackGrowthEvent } from "@/lib/analytics-events";
 import { SHOW_INSTALL_EVENT } from "@/lib/engagement";
 
 /** Footer link on phones that opens the add-to-home-screen prompt on demand. */
-export function AddToHomeLink() {
-  const [visible, setVisible] = useState(false);
+function subscribe() {
+  return () => undefined;
+}
 
-  useEffect(() => {
-    const phone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    const standalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      (navigator as Navigator & { standalone?: boolean }).standalone === true;
-    setVisible(phone && !standalone);
-  }, []);
+function isPhoneBrowser() {
+  const phone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const standalone =
+    window.matchMedia("(display-mode: standalone)").matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return phone && !standalone;
+}
+
+export function AddToHomeLink() {
+  // Browser-only facts: false on the server, then read once on the client.
+  const visible = useSyncExternalStore(subscribe, isPhoneBrowser, () => false);
 
   if (!visible) return null;
 
