@@ -6,6 +6,8 @@ import { useCallback, useEffect, useState } from "react";
 
 import { trackGrowthEvent } from "@/lib/analytics-events";
 import { ENGAGEMENT_EVENT, readTranslationCount } from "@/lib/engagement";
+import { copyText } from "@/lib/copy-text";
+import { isInAppBrowser } from "@/lib/in-app-browser";
 import {
   getExistingSubscription,
   pushSupported,
@@ -19,10 +21,11 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-type View = "install-android" | "install-ios" | "push" | null;
+type View = "install-android" | "install-ios" | "open-browser" | "push" | null;
 
 const INSTALL_DISMISS_KEY = "saytwist:pwa-install-dismissed";
 const PUSH_DISMISS_KEY = "saytwist:push-dismissed";
+const OPEN_BROWSER_DISMISS_KEY = "saytwist:open-browser-dismissed";
 const INSTALL_SNOOZE_DAYS = 14;
 const PUSH_SNOOZE_DAYS = 30;
 
@@ -55,15 +58,12 @@ function isIos() {
   return /iPhone|iPad|iPod/.test(ua) || (ua.includes("Macintosh") && navigator.maxTouchPoints > 1);
 }
 
-/** In-app browsers (Pinterest, Facebook, Instagram) cannot install or subscribe. */
-function isInAppBrowser() {
-  return /Pinterest|FBAN|FBAV|Instagram|Line\/|Snapchat|; wv\)/i.test(navigator.userAgent);
-}
-
 /**
  * Small, dismissible bottom bar that offers one thing at a time, and only after
  * the visitor has completed translations: install the app, then notifications.
- * It never appears in admin, in in-app browsers, or once installed/subscribed.
+ * It never appears in admin or once installed/subscribed. In-app browsers
+ * (Pinterest) cannot install, so they get a hint to open the page in the
+ * real browser instead.
  */
 export function PwaPrompts() {
   const pathname = usePathname() || "/";
@@ -72,6 +72,7 @@ export function PwaPrompts() {
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [showIosSteps, setShowIosSteps] = useState(false);
   const [status, setStatus] = useState<"idle" | "busy" | "error">("idle");
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   useEffect(() => {
     if (hidden) return;
@@ -94,10 +95,15 @@ export function PwaPrompts() {
   }, [hidden]);
 
   const evaluate = useCallback(async () => {
-    if (hidden || isInAppBrowser()) return setView(null);
+    if (hidden) return setView(null);
     const count = readTranslationCount();
     const standalone = isStandalone();
     const ios = isIos();
+
+    if (isInAppBrowser()) {
+      const show = count >= 2 && !recentlyDismissed(OPEN_BROWSER_DISMISS_KEY, INSTALL_SNOOZE_DAYS);
+      return setView(show ? "open-browser" : null);
+    }
 
     if (count >= 2 && !standalone && !recentlyDismissed(INSTALL_DISMISS_KEY, INSTALL_SNOOZE_DAYS)) {
       if (installEvent) return setView("install-android");
@@ -160,17 +166,31 @@ export function PwaPrompts() {
     setView(null);
   }
 
+  async function copyLink() {
+    const url = new URL(window.location.href);
+    url.search = "";
+    url.hash = "";
+    const copied = await copyText(url.toString());
+    trackGrowthEvent("pwa_open_browser_copy", { copied: copied ? "yes" : "no" });
+    setCopyState(copied ? "copied" : "failed");
+  }
+
   function close() {
-    dismiss(view === "push" ? PUSH_DISMISS_KEY : INSTALL_DISMISS_KEY);
+    dismiss(view === "push" ? PUSH_DISMISS_KEY : view === "open-browser" ? OPEN_BROWSER_DISMISS_KEY : INSTALL_DISMISS_KEY);
     trackGrowthEvent("pwa_prompt_closed", { kind: view ?? "" });
     setShowIosSteps(false);
     setView(null);
   }
 
+  const openHint = isIos()
+    ? "Tap the share or compass icon, then Open in Safari. From there you can add SayTwist to your home screen."
+    : "Tap the three dots, then Open in Chrome. From there you can add SayTwist to your home screen.";
   const copy =
     view === "push"
       ? { title: "Get one fun twist a day", body: "A daily notification with a translator to try. Turn off any time." }
-      : { title: "Add SayTwist to your home screen", body: "Open it in one tap, like an app. Free, no download." };
+      : view === "open-browser"
+        ? { title: "Keep SayTwist on your phone", body: openHint }
+        : { title: "Add SayTwist to your home screen", body: "Open it in one tap, like an app. Free, no download." };
 
   return (
     <div
@@ -218,6 +238,11 @@ export function PwaPrompts() {
           {view === "install-ios" ? (
             <button type="button" onClick={() => setShowIosSteps((open) => !open)} className="bg-brand-500 min-h-11 flex-1 rounded-full px-4 text-sm font-extrabold text-white">
               {showIosSteps ? "Got it" : "Show me how"}
+            </button>
+          ) : null}
+          {view === "open-browser" ? (
+            <button type="button" onClick={() => void copyLink()} className="bg-brand-500 min-h-11 flex-1 rounded-full px-4 text-sm font-extrabold text-white">
+              {copyState === "copied" ? "Link copied" : copyState === "failed" ? "Copy not available" : "Copy link"}
             </button>
           ) : null}
           {view === "push" ? (

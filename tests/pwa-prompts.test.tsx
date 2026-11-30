@@ -51,9 +51,20 @@ describe("PwaPrompts", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("never prompts inside in-app browsers", async () => {
+  it("in in-app browsers only suggests opening the real browser, never install or push", async () => {
     setUa(IPHONE + " Pinterest for iOS");
     setCount(5);
+    vi.mocked(pushClient.pushSupported).mockReturnValue(true);
+    render(<PwaPrompts />);
+    expect(await screen.findByText("Keep SayTwist on your phone")).toBeTruthy();
+    expect(screen.queryByText("Add SayTwist to your home screen")).toBeNull();
+    expect(screen.getByText(/Open in Safari/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
+  });
+
+  it("stays quiet in in-app browsers before two translations", async () => {
+    setUa(IPHONE + " Pinterest for iOS");
+    setCount(1);
     render(<PwaPrompts />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.queryByRole("dialog")).toBeNull();
