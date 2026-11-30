@@ -1,5 +1,8 @@
 "use client";
 
+import { copyText } from "@/lib/copy-text";
+import { isInAppBrowser } from "@/lib/in-app-browser";
+import { openExternal } from "@/lib/open-external";
 import { trackTranslationCompleted } from "@/lib/analytics-events";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -764,13 +767,12 @@ export function TranslatorCard({
       return;
     }
 
-    try {
-      await navigator.clipboard.writeText(value);
+    if (await copyText(value)) {
       toast({
         title: `${label} copied`,
         description: `${label} text is now in your clipboard.`,
       });
-    } catch {
+    } else {
       toast({
         title: "Copy failed",
         description: "Your browser blocked clipboard access.",
@@ -846,7 +848,7 @@ export function TranslatorCard({
     intentUrl.searchParams.set("media", mediaUrl);
     intentUrl.searchParams.set("description", description);
 
-    window.open(intentUrl.toString(), "_blank", "noopener,noreferrer");
+    openExternal(intentUrl.toString());
   }
 
   function openPinterestIntent(mediaUrl: string, translatedText: string) {
@@ -860,7 +862,7 @@ export function TranslatorCard({
     intentUrl.searchParams.set("media", mediaUrl);
     intentUrl.searchParams.set("description", description);
 
-    window.open(intentUrl.toString(), "_blank", "noopener,noreferrer");
+    openExternal(intentUrl.toString());
   }
 
   async function uploadResultPinBlob(blob: Blob) {
@@ -971,11 +973,16 @@ export function TranslatorCard({
       return;
     }
 
-    await prepareResultPin({
+    const preparedUrl = await prepareResultPin({
       sourceText: translatedSourceText,
       translatedText: outputText,
       announceFailure: true,
     });
+    // In-app browsers cannot show the second "Continue" tap as a pop-up, but
+    // they can navigate, so continue straight away there.
+    if (preparedUrl && isInAppBrowser()) {
+      openPinterestIntent(preparedUrl, outputText);
+    }
   }
 
   const resultShareLabel = isPreparingResultPin
