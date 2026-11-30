@@ -93,36 +93,53 @@ export async function runBoundedPinMaintenance(now = new Date()) {
         await countBlockingGrowthJobs(tx) !== 0) {
       return { status: "SKIPPED_BUSY" as const };
     }
+    // Several Pinterest accounts can be connected. Accounts that are not
+    // ready are skipped so one expired token never blocks the others.
     const accounts = await tx.growthPinterestAccount.findMany({
       where: { apiEnvironment: GrowthPinterestApiEnvironment.PRODUCTION,
         connectionStatus: GrowthPinterestConnectionStatus.CONNECTED },
       select: { id: true, encryptedCredentials: true, grantedScopes: true,
-        accessTokenExpiresAt: true, refreshTokenExpiresAt: true }, take: 2,
+        accessTokenExpiresAt: true, refreshTokenExpiresAt: true },
+      orderBy: { id: "asc" }, take: 10,
     });
-    if (accounts.length !== 1) throw Error("PIN_MAINTENANCE_ACCOUNT_COUNT");
-    const account = accounts[0];
-    if (!account.encryptedCredentials ||
-        !account.grantedScopes.includes("pins:read") ||
-        !account.grantedScopes.includes("user_accounts:read") ||
-        !account.accessTokenExpiresAt ||
-        account.accessTokenExpiresAt.getTime() <= Date.now() + 20 * 60_000 ||
-        (account.refreshTokenExpiresAt && account.refreshTokenExpiresAt <= now)) {
-      throw Error("PIN_MAINTENANCE_ACCOUNT_NOT_READY");
+    const ready = accounts.filter(account =>
+      account.encryptedCredentials &&
+      account.grantedScopes.includes("pins:read") &&
+      account.grantedScopes.includes("user_accounts:read") &&
+      account.accessTokenExpiresAt &&
+      account.accessTokenExpiresAt.getTime() > Date.now() + 20 * 60_000 &&
+      !(account.refreshTokenExpiresAt && account.refreshTokenExpiresAt <= now));
+    if (ready.length === 0) throw Error("PIN_MAINTENANCE_ACCOUNT_NOT_READY");
+    // One Pinterest GET per slot: inventory work first, then the account
+    // whose Pin metrics are the oldest; a never-synced account goes first.
+    let selected: { id: string; kind: GrowthJobType; rank: number } | null = null;
+    for (const account of ready) {
+      const state = await tx.growthPinterestAnalyticsState.findUnique({
+        where: { accountId: account.id },
+        select: { inventoryStartedAt: true, inventoryBookmark: true,
+          lastInventorySyncAt: true, lastPinAnalyticsSyncAt: true },
+      });
+      const eligible = await tx.growthPinterestPin.count({
+        where: { accountId: account.id, isActive: true, analyticsEligible: true },
+      });
+      const kind = state
+        ? chooseMaintenanceKind(state, eligible, now)
+        : GrowthJobType.PINTEREST_PIN_INVENTORY_SYNC;
+      if (!kind) continue;
+      const inventory = kind === GrowthJobType.PINTEREST_PIN_INVENTORY_SYNC;
+      const rank = (inventory ? 0 : 1e15) + (inventory
+        ? state?.lastInventorySyncAt?.getTime() ?? 0
+        : state?.lastPinAnalyticsSyncAt?.getTime() ?? 0);
+      if (!selected || rank < selected.rank) {
+        selected = { id: account.id, kind, rank };
+      }
     }
-    const state = await tx.growthPinterestAnalyticsState.findUnique({
-      where: { accountId: account.id },
-      select: { inventoryStartedAt: true, inventoryBookmark: true, lastInventorySyncAt: true },
-    });
-    if (!state) throw Error("PIN_MAINTENANCE_STATE_MISSING");
-    const eligible = await tx.growthPinterestPin.count({
-      where: { accountId: account.id, isActive: true, analyticsEligible: true },
-    });
-    const selected = chooseMaintenanceKind(state, eligible, now);
     if (!selected) return { status: "SKIPPED_NO_PINS" as const };
+    const account = { id: selected.id };
     // Durable slot reservation is committed before network access. If the
     // process crashes, the slot is not retried and NO GrowthJob is stranded.
     const previous = await tx.growthActivity.count({
-      where: { entityType: "GrowthPinterestAccount", entityId: account.id,
+      where: { entityType: "GrowthPinterestAccount",
         action: "PIN_MAINTENANCE_SLOT_RESERVED", correlationKey: key },
     });
     if (previous !== 0) return { status: "ALREADY_ATTEMPTED" as const };
@@ -141,9 +158,9 @@ export async function runBoundedPinMaintenance(now = new Date()) {
       actorKind: GrowthActivityActorKind.SYSTEM,
       entityType: "GrowthPinterestAccount", entityId: account.id,
       action: "PIN_MAINTENANCE_SLOT_RESERVED", correlationKey: key,
-      summary: { jobType: selected, maxRequests: 1, noQueue: true },
+      summary: { jobType: selected.kind, maxRequests: 1, noQueue: true },
     }, tx);
-    return { status: "ADMITTED" as const, accountId: account.id, kind: selected };
+    return { status: "ADMITTED" as const, accountId: account.id, kind: selected.kind };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 12_000 });
   if (admission.status !== "ADMITTED") {
     return { status: admission.status, growth: "OFF", providerGetsMax: 0 } as const;

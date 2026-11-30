@@ -171,4 +171,38 @@ describe("crash-safe, queue-free maintenance tick", () => {
     expect(m.metrics).toHaveBeenCalledOnce();
     expect(m.audit).toHaveBeenCalledTimes(1);
   });
+  it("works with several connected accounts and picks the one due most", async () => {
+    const other = { ...account(), id: "account456" };
+    m.accounts.mockResolvedValue([account(), other]);
+    m.state.mockImplementation(async ({ where }: { where: { accountId: string } }) => ({
+      ...state(),
+      lastPinAnalyticsSyncAt: new Date(where.accountId === "account456"
+        ? "2026-11-11T00:00:00Z" : "2026-11-12T06:00:00Z"),
+    }));
+    await expect(runBoundedPinMaintenance(now)).resolves.toMatchObject({
+      status: "PIN_SUCCEEDED", providerGetsMax: 1,
+    });
+    expect(m.metrics).toHaveBeenCalledOnce();
+    expect(m.metrics).toHaveBeenCalledWith(expect.objectContaining({ accountId: "account456" }));
+  });
+  it("refreshes a stale inventory before any Pin metrics and skips unready accounts", async () => {
+    const stale = { ...account(), id: "account789" };
+    const expired = { ...account(), id: "account000",
+      accessTokenExpiresAt: new Date("2026-11-12T10:50:00.000Z") };
+    m.accounts.mockResolvedValue([expired, account(), stale]);
+    m.state.mockImplementation(async ({ where }: { where: { accountId: string } }) => ({
+      ...state(),
+      lastInventorySyncAt: new Date(where.accountId === "account789"
+        ? "2026-11-10T08:00:00Z" : "2026-11-12T08:00:00Z"),
+    }));
+    await expect(runBoundedPinMaintenance(now)).resolves.toMatchObject({
+      status: "INVENTORY_SUCCEEDED",
+    });
+    expect(m.inventory).toHaveBeenCalledWith(expect.objectContaining({ accountId: "account789" }));
+    expect(m.metrics).not.toHaveBeenCalled();
+  });
+  it("fails closed only when no connected account is ready", async () => {
+    m.accounts.mockResolvedValue([{ ...account(), encryptedCredentials: null }]);
+    await expect(runBoundedPinMaintenance(now)).rejects.toThrow("PIN_MAINTENANCE_ACCOUNT_NOT_READY");
+  });
 });

@@ -46,4 +46,22 @@ describe("bounded automated content generation host", () => {
     expect(runner).toContain("GROWTH_AUTONOMOUS_PUBLICATIONS=0");
     expect(runner).not.toContain("type: GrowthJobType.PINTEREST_PIN_PUBLISH");
   });
+
+  it("validates worker output lines in the exact order the worker prints them", () => {
+    const printed = [...runner.matchAll(/console\.log\("(GROWTH_AUTONOMOUS_[A-Z_]+)=/g)]
+      .map(match => match[1]);
+    expect(printed).toEqual([
+      "GROWTH_AUTONOMOUS_CONTENT", "GROWTH_AUTONOMOUS_DECISIONS",
+      "GROWTH_AUTONOMOUS_CONTENT_PREPARED", "GROWTH_AUTONOMOUS_RESEARCH_TRANSLATOR",
+      "GROWTH_AUTONOMOUS_PIN_CANDIDATES", "GROWTH_AUTONOMOUS_PUBLICATIONS",
+    ]);
+    const section = launcher.slice(launcher.indexOf("const lines ="),
+      launcher.indexOf("CONTENT_CYCLE_FAILED"));
+    printed.slice(1).forEach((name, index) => {
+      const checkedAt = new RegExp(
+        name + '=[^\\n]*?\\.test\\(lines\\[(\\d)\\]|lines\\[(\\d)\\] !== "' + name + "=",
+      ).exec(section);
+      expect(checkedAt?.[1] ?? checkedAt?.[2]).toBe(String(index + 1));
+    });
+  });
 });
