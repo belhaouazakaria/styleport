@@ -5,7 +5,7 @@ import { isInAppBrowser } from "@/lib/in-app-browser";
 import { openExternal } from "@/lib/open-external";
 import { shareLink } from "@/lib/share";
 import { trackTranslationCompleted } from "@/lib/analytics-events";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRightLeft,
   Copy,
@@ -439,6 +439,8 @@ interface TranslatorCardProps {
   pinImageUrl?: string;
   attributionEnabled?: boolean;
   nextStyles?: NextStyleOption[];
+  /** Ad rendered straight after the result, ahead of More styles and the install guide. */
+  adSlot?: ReactNode;
 }
 
 function PinterestIcon({ className }: { className?: string }) {
@@ -460,6 +462,7 @@ export function TranslatorCard({
   pinImageUrl,
   attributionEnabled = false,
   nextStyles = [],
+  adSlot = null,
 }: TranslatorCardProps) {
   const initialMode = translator.modes[0]?.key || "";
   const storagePrefix = useMemo(
@@ -1308,6 +1311,8 @@ export function TranslatorCard({
             </div>
           </div>
         </div>
+
+        {adSlot ? <div className="mt-5">{adSlot}</div> : null}
 
         {outputText.trim() && !isLoading ? (
           <NextStyles

@@ -24,7 +24,7 @@ const displayFont = Fredoka({
   display: "swap",
 });
 
-const DEFAULT_FAVICON = "/icon.svg";
+const DEFAULT_FAVICON = "/favicon-tile.png";
 
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getAppSettings();

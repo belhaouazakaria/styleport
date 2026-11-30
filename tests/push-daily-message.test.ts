@@ -34,4 +34,15 @@ describe("daily push message", () => {
     const message = buildDailyPushMessage({ slug: "x", name: "X", shortDescription: "A short description.", example: null });
     expect(message.body).toBe("A short description.");
   });
+
+  it("features the newest translator created in the last 36 hours", () => {
+    const now = new Date("2026-12-01T15:00:00Z");
+    const list = [
+      { ...make("a"), createdAt: new Date("2026-11-20T08:00:00Z") },
+      { ...make("fresh"), createdAt: new Date("2026-12-01T06:05:00Z") },
+      { ...make("older-fresh"), createdAt: new Date("2026-11-30T09:00:00Z") },
+    ];
+    expect(pickDailyTranslator(list, now)?.slug).toBe("fresh");
+    expect(pickDailyTranslator(list.slice(0, 1), now)?.slug).toBe("a");
+  });
 });
