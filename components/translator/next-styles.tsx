@@ -1,9 +1,19 @@
 "use client";
 
-import { Shuffle } from "lucide-react";
+import { ArrowRight, Shuffle } from "lucide-react";
 
 import { storeCarryText } from "@/lib/carry-text";
 import { trackGrowthEvent } from "@/lib/analytics-events";
+
+/** Bright, distinct tiles with a hard bottom edge, matching the brand's playful buttons. */
+const TILE_TONES = [
+  "bg-[#5eead4] shadow-[0_4px_0_#14b8a6]",
+  "bg-[#fdba74] shadow-[0_4px_0_#f97316]",
+  "bg-[#7dd3fc] shadow-[0_4px_0_#0ea5e9]",
+  "bg-[#fde68a] shadow-[0_4px_0_#eab308]",
+  "bg-[#fda4af] shadow-[0_4px_0_#f43f5e]",
+  "bg-[#c4b5fd] shadow-[0_4px_0_#8b5cf6]",
+];
 
 export interface NextStyleOption {
   slug: string;
@@ -38,29 +48,35 @@ export function NextStyles({ options, sourceText, currentSlug }: NextStylesProps
   }
 
   return (
-    <div className="mt-5 rounded-[1.5rem] border border-brand-200 bg-white/80 p-4 sm:p-5" aria-label="Try the same text in another style">
-      <p className="font-display text-ink text-lg font-bold">Same text, new twist</p>
-      <p className="text-muted-ink mt-0.5 text-sm">Tap a style. Your text comes along.</p>
-      <div className="-mx-4 mt-3 flex snap-x gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-        <button
-          type="button"
-          onClick={surprise}
-          className="bg-accent-500 inline-flex min-h-11 shrink-0 snap-start items-center gap-2 rounded-full px-4 text-sm font-extrabold text-white shadow-[0_3px_0_#d9563b] active:translate-y-0.5 active:shadow-none"
-        >
-          <Shuffle className="h-4 w-4" aria-hidden="true" />
-          Surprise me
-        </button>
-        {choices.map((option) => (
+    <section
+      aria-label="Try the same text in another style"
+      className="bg-ink mt-5 overflow-hidden rounded-[1.75rem] p-4 shadow-[0_8px_0_rgba(15,23,42,0.18)] sm:p-6"
+    >
+      <h2 className="font-display text-2xl leading-tight font-bold text-white sm:text-3xl">Same text, new twist</h2>
+      <p className="mt-1 text-sm text-white/70">Pick a style. Your text comes along and is translated right away.</p>
+
+      <button
+        type="button"
+        onClick={surprise}
+        className="bg-accent-500 hover:bg-accent-600 mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-5 text-base font-extrabold text-white shadow-[0_4px_0_#d9563b] active:translate-y-0.5 active:shadow-none"
+      >
+        <Shuffle className="h-5 w-5" aria-hidden="true" />
+        Surprise me
+      </button>
+
+      <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+        {choices.map((option, index) => (
           <a
             key={option.slug}
             href={`/translators/${option.slug}`}
             onClick={() => go(option.slug, "chip")}
-            className="border-brand-200 text-ink hover:bg-brand-50 inline-flex min-h-11 shrink-0 snap-start items-center rounded-full border bg-white px-4 text-sm font-bold whitespace-nowrap"
+            className={`text-ink flex min-h-14 items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-[0.95rem] leading-tight font-extrabold active:translate-y-0.5 active:shadow-none ${TILE_TONES[index % TILE_TONES.length]}`}
           >
-            {option.name}
+            <span className="min-w-0">{option.name}</span>
+            <ArrowRight className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
           </a>
         ))}
       </div>
-    </div>
+    </section>
   );
 }
