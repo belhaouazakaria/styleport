@@ -11,7 +11,7 @@ vi.mock("@/lib/push/client", () => ({
 }));
 
 import { PwaPrompts } from "@/components/pwa/pwa-prompts";
-import { ENGAGEMENT_EVENT } from "@/lib/engagement";
+import { ENGAGEMENT_EVENT, SHOW_INSTALL_EVENT } from "@/lib/engagement";
 import * as pushClient from "@/lib/push/client";
 
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1";
@@ -97,6 +97,34 @@ describe("PwaPrompts", () => {
     render(<PwaPrompts />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks in-app visitors again the next day, not after two weeks", async () => {
+    setUa(IPHONE + " Pinterest for iOS");
+    setCount(3);
+    window.localStorage.setItem("saytwist:open-browser-dismissed", String(Date.now() - 2 * 86_400_000));
+    render(<PwaPrompts />);
+    expect(await screen.findByText("Keep SayTwist on your phone")).toBeTruthy();
+  });
+
+  it("opens the prompt on demand from the footer link, ignoring count and dismissals", async () => {
+    setUa(IPHONE);
+    setCount(0);
+    window.localStorage.setItem("saytwist:pwa-install-dismissed", String(Date.now()));
+    render(<PwaPrompts />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => { window.dispatchEvent(new Event(SHOW_INSTALL_EVENT)); });
+    expect(await screen.findByText("Add SayTwist to your home screen")).toBeTruthy();
+    expect(screen.getByText("Add to Home Screen")).toBeTruthy();
+  });
+
+  it("opens the in-app hand-off on demand too", async () => {
+    setUa(IPHONE + " Pinterest for iOS");
+    setCount(0);
+    render(<PwaPrompts />);
+    act(() => { window.dispatchEvent(new Event(SHOW_INSTALL_EVENT)); });
+    expect(await screen.findByRole("button", { name: "Open in Safari" })).toBeTruthy();
   });
 
   it("asks for notifications on Android Chrome after a first translation", async () => {

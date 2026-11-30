@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { AddToHomeLink } from "@/components/pwa/add-to-home-link";
 import { PushPreference } from "@/components/pwa/push-preference";
 
 interface FooterProps {
@@ -86,6 +87,7 @@ export function Footer({ platformName }: FooterProps) {
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4 text-xs text-white/45">
           <span>© {year} {platformName}. All rights reserved.</span>
+          <AddToHomeLink />
           <PushPreference />
           <span className="text-right text-[0.7rem] leading-relaxed text-white/45">
             Made with <span aria-hidden="true" className="mx-0.5 text-brand-300">♥</span> for curious minds
