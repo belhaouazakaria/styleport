@@ -13,7 +13,7 @@ import { TranslatorComments } from "@/components/public/translator-comments";
 import { RelatedTranslators } from "@/components/public/related-translators";
 import { TranslatorFaq } from "@/components/public/translator-faq";
 import { getRenderableAdPlacements } from "@/lib/data/ads";
-import { getPublicTranslatorBySlug, getRelatedPublicTranslators } from "@/lib/data/translators";
+import { getNextStyleOptions, getPublicTranslatorBySlug, getRelatedPublicTranslators } from "@/lib/data/translators";
 import { getAppBaseUrl } from "@/lib/env";
 import { getAppSettings } from "@/lib/settings";
 import { getAttributionCollectionStatus } from "@/lib/growth/attribution/config";
@@ -131,7 +131,7 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
         hasFaq: translator.editorial.faq.length > 0,
       })
     : null;
-  const [settings, ads, relatedTranslators, attributionEnabled] = await Promise.all([
+  const [settings, ads, relatedTranslators, nextStyleOptions, attributionEnabled] = await Promise.all([
     getAppSettings(),
     getRenderableAdPlacements({
       pageType: AdPageType.TRANSLATOR,
@@ -143,6 +143,7 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
       categorySlug: translator.primaryCategory?.slug,
       limit: 15,
     }),
+    getNextStyleOptions(translator.slug).catch(() => []),
     getAttributionCollectionStatus().then((status) => status.enabled).catch(() => false),
   ]);
   const baseUrl = getAppBaseUrl();
@@ -197,7 +198,7 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
           shareUrl={shareUrl}
           pinImageUrl={pinImageUrl}
           attributionEnabled={attributionEnabled}
-          nextStyles={relatedTranslators.slice(0, 6).map((item) => ({ slug: item.slug, name: item.name }))}
+          nextStyles={nextStyleOptions}
         />
 
         {ads.length > 1 ? (

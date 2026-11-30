@@ -1,0 +1,80 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({ usePathname: () => "/translators/jester-translator" }));
+vi.mock("@/lib/push/client", () => ({
+  pushSupported: vi.fn(() => false),
+  registerServiceWorker: vi.fn(async () => null),
+  refreshSubscription: vi.fn(async () => undefined),
+  getExistingSubscription: vi.fn(async () => null),
+  subscribeToPush: vi.fn(async () => "granted"),
+}));
+
+import { PwaPrompts } from "@/components/pwa/pwa-prompts";
+import { ENGAGEMENT_EVENT } from "@/lib/engagement";
+import * as pushClient from "@/lib/push/client";
+
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1";
+
+function setUa(ua: string) {
+  Object.defineProperty(window.navigator, "userAgent", { value: ua, configurable: true });
+}
+function setCount(n: number) {
+  window.localStorage.setItem("saytwist:translation-count", String(n));
+}
+
+describe("PwaPrompts", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
+    vi.mocked(pushClient.pushSupported).mockReturnValue(false);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows nothing before the visitor has translated twice", async () => {
+    setUa(IPHONE);
+    setCount(1);
+    render(<PwaPrompts />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("offers the iPhone home-screen steps after two translations, and remembers a dismissal", async () => {
+    setUa(IPHONE);
+    setCount(2);
+    render(<PwaPrompts />);
+    expect(await screen.findByText("Add SayTwist to your home screen")).toBeTruthy();
+    act(() => screen.getAllByRole("button", { name: "Not now" })[0].click());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    act(() => { window.dispatchEvent(new Event(ENGAGEMENT_EVENT)); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("never prompts inside in-app browsers", async () => {
+    setUa(IPHONE + " Pinterest for iOS");
+    setCount(5);
+    render(<PwaPrompts />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks for notifications on Android Chrome after a first translation", async () => {
+    setUa("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
+    setCount(1);
+    vi.mocked(pushClient.pushSupported).mockReturnValue(true);
+    vi.stubGlobal("Notification", { permission: "default" });
+    render(<PwaPrompts />);
+    expect(await screen.findByText("Get one fun twist a day")).toBeTruthy();
+  });
+
+  it("does not ask iPhone visitors for notifications until the app is installed", async () => {
+    setUa(IPHONE);
+    setCount(1);
+    vi.mocked(pushClient.pushSupported).mockReturnValue(true);
+    vi.stubGlobal("Notification", { permission: "default" });
+    render(<PwaPrompts />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
