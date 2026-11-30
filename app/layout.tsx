@@ -7,6 +7,7 @@ import { APP_NAME, SEO_DESCRIPTION } from "@/lib/constants";
 import { getAppBaseUrl } from "@/lib/env";
 import { renderCustomHeadCode } from "@/lib/head-code";
 import { getAppSettings } from "@/lib/settings";
+import { PwaPrompts } from "@/components/pwa/pwa-prompts";
 
 import "./globals.css";
 
@@ -75,8 +76,9 @@ export async function generateMetadata(): Promise<Metadata> {
     icons: {
       icon: [{ url: `${faviconUrl}${faviconVersion}`, type: faviconUrl.endsWith(".svg") ? "image/svg+xml" : "image/png" }],
       shortcut: [`${faviconUrl}${faviconVersion}`],
-      apple: [`${faviconUrl}${faviconVersion}`],
+      apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
     },
+    appleWebApp: { capable: true, title: platformName, statusBarStyle: "default" },
   };
 }
 
@@ -93,6 +95,7 @@ export default async function RootLayout({
       <body className="min-h-screen bg-page text-ink antialiased">
         <ToastProvider>
           <RequestTranslatorProvider>{children}</RequestTranslatorProvider>
+          <PwaPrompts />
         </ToastProvider>
       </body>
     </html>

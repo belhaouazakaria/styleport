@@ -1,0 +1,235 @@
+"use client";
+
+import { Bell, Download, Share, SquarePlus, X } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+
+import { trackGrowthEvent } from "@/lib/analytics-events";
+import { ENGAGEMENT_EVENT, readTranslationCount } from "@/lib/engagement";
+import {
+  getExistingSubscription,
+  pushSupported,
+  refreshSubscription,
+  registerServiceWorker,
+  subscribeToPush,
+} from "@/lib/push/client";
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+type View = "install-android" | "install-ios" | "push" | null;
+
+const INSTALL_DISMISS_KEY = "saytwist:pwa-install-dismissed";
+const PUSH_DISMISS_KEY = "saytwist:push-dismissed";
+const INSTALL_SNOOZE_DAYS = 14;
+const PUSH_SNOOZE_DAYS = 30;
+
+function recentlyDismissed(key: string, days: number) {
+  try {
+    const stamp = Number.parseInt(window.localStorage.getItem(key) || "0", 10);
+    return Number.isFinite(stamp) && Date.now() - stamp < days * 86_400_000;
+  } catch {
+    return false;
+  }
+}
+
+function dismiss(key: string) {
+  try {
+    window.localStorage.setItem(key, String(Date.now()));
+  } catch {
+    // Storage may be blocked; the prompt then returns on the next visit.
+  }
+}
+
+function isStandalone() {
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
+function isIos() {
+  const ua = navigator.userAgent;
+  return /iPhone|iPad|iPod/.test(ua) || (ua.includes("Macintosh") && navigator.maxTouchPoints > 1);
+}
+
+/** In-app browsers (Pinterest, Facebook, Instagram) cannot install or subscribe. */
+function isInAppBrowser() {
+  return /Pinterest|FBAN|FBAV|Instagram|Line\/|Snapchat|; wv\)/i.test(navigator.userAgent);
+}
+
+/**
+ * Small, dismissible bottom bar that offers one thing at a time, and only after
+ * the visitor has completed translations: install the app, then notifications.
+ * It never appears in admin, in in-app browsers, or once installed/subscribed.
+ */
+export function PwaPrompts() {
+  const pathname = usePathname() || "/";
+  const hidden = pathname.startsWith("/admin") || pathname.startsWith("/login");
+  const [view, setView] = useState<View>(null);
+  const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
+  const [showIosSteps, setShowIosSteps] = useState(false);
+  const [status, setStatus] = useState<"idle" | "busy" | "error">("idle");
+
+  useEffect(() => {
+    if (hidden) return;
+    void registerServiceWorker().then(() => refreshSubscription());
+    const onBeforeInstall = (event: Event) => {
+      event.preventDefault();
+      setInstallEvent(event as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setInstallEvent(null);
+      setView(null);
+      trackGrowthEvent("pwa_installed");
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, [hidden]);
+
+  const evaluate = useCallback(async () => {
+    if (hidden || isInAppBrowser()) return setView(null);
+    const count = readTranslationCount();
+    const standalone = isStandalone();
+    const ios = isIos();
+
+    if (count >= 2 && !standalone && !recentlyDismissed(INSTALL_DISMISS_KEY, INSTALL_SNOOZE_DAYS)) {
+      if (installEvent) return setView("install-android");
+      if (ios) return setView("install-ios");
+    }
+
+    const canAskPush =
+      count >= 1 &&
+      pushSupported() &&
+      Notification.permission === "default" &&
+      !recentlyDismissed(PUSH_DISMISS_KEY, PUSH_SNOOZE_DAYS) &&
+      // iPhones can only receive push from the installed home-screen app.
+      (!ios || standalone);
+    if (canAskPush && !(await getExistingSubscription())) return setView("push");
+    setView(null);
+  }, [hidden, installEvent]);
+
+  useEffect(() => {
+    // Evaluated after render so storage and browser APIs are available.
+    const timer = window.setTimeout(() => void evaluate(), 0);
+    window.addEventListener(ENGAGEMENT_EVENT, evaluate);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(ENGAGEMENT_EVENT, evaluate);
+    };
+  }, [evaluate]);
+
+  useEffect(() => {
+    if (view) trackGrowthEvent("pwa_prompt_shown", { kind: view });
+  }, [view]);
+
+  if (hidden || !view) return null;
+
+  async function install() {
+    if (!installEvent) return;
+    setStatus("busy");
+    try {
+      await installEvent.prompt();
+      const choice = await installEvent.userChoice;
+      trackGrowthEvent("pwa_install_choice", { outcome: choice.outcome });
+      if (choice.outcome === "dismissed") dismiss(INSTALL_DISMISS_KEY);
+    } catch {
+      // The browser can refuse a second prompt; the bar simply closes.
+    }
+    setInstallEvent(null);
+    setStatus("idle");
+    setView(null);
+  }
+
+  async function enablePush() {
+    setStatus("busy");
+    const result = await subscribeToPush();
+    trackGrowthEvent("push_prompt_result", { result });
+    if (result === "error") {
+      setStatus("error");
+      return;
+    }
+    if (result === "denied") dismiss(PUSH_DISMISS_KEY);
+    setStatus("idle");
+    setView(null);
+  }
+
+  function close() {
+    dismiss(view === "push" ? PUSH_DISMISS_KEY : INSTALL_DISMISS_KEY);
+    trackGrowthEvent("pwa_prompt_closed", { kind: view ?? "" });
+    setShowIosSteps(false);
+    setView(null);
+  }
+
+  const copy =
+    view === "push"
+      ? { title: "Get one fun twist a day", body: "A daily notification with a translator to try. Turn off any time." }
+      : { title: "Add SayTwist to your home screen", body: "Open it in one tap, like an app. Free, no download." };
+
+  return (
+    <div
+      role="dialog"
+      aria-label={copy.title}
+      className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+    >
+      <div className="border-brand-200 mx-auto w-full max-w-md rounded-2xl border bg-white p-3 shadow-[0_10px_40px_rgba(15,23,42,0.18)]">
+        <div className="flex items-start gap-3">
+          <span className="bg-brand-100 text-brand-800 mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
+            {view === "push" ? <Bell className="h-4 w-4" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-ink text-sm font-bold">{copy.title}</p>
+            <p className="text-muted-ink mt-0.5 text-xs leading-5">{copy.body}</p>
+            {status === "error" ? (
+              <p className="mt-1 text-xs text-red-600">That did not work. Please try again later.</p>
+            ) : null}
+          </div>
+          <button type="button" onClick={close} aria-label="Not now" className="text-muted-ink -mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {showIosSteps ? (
+          <ol className="text-ink mt-3 space-y-2 rounded-xl bg-brand-50 p-3 text-sm">
+            <li className="flex items-center gap-2">
+              <span className="font-bold">1.</span> Tap <Share className="h-4 w-4" aria-hidden="true" /> <span className="font-bold">Share</span> in your browser
+            </li>
+            <li className="flex items-center gap-2">
+              <span className="font-bold">2.</span> Choose <SquarePlus className="h-4 w-4" aria-hidden="true" /> <span className="font-bold">Add to Home Screen</span>
+            </li>
+            <li className="flex items-center gap-2">
+              <span className="font-bold">3.</span> Tap <span className="font-bold">Add</span>
+            </li>
+          </ol>
+        ) : null}
+
+        <div className="mt-3 flex gap-2">
+          {view === "install-android" ? (
+            <button type="button" onClick={() => void install()} disabled={status === "busy"} className="bg-brand-500 min-h-11 flex-1 rounded-full px-4 text-sm font-extrabold text-white disabled:opacity-60">
+              Add to home screen
+            </button>
+          ) : null}
+          {view === "install-ios" ? (
+            <button type="button" onClick={() => setShowIosSteps((open) => !open)} className="bg-brand-500 min-h-11 flex-1 rounded-full px-4 text-sm font-extrabold text-white">
+              {showIosSteps ? "Got it" : "Show me how"}
+            </button>
+          ) : null}
+          {view === "push" ? (
+            <button type="button" onClick={() => void enablePush()} disabled={status === "busy"} className="bg-brand-500 min-h-11 flex-1 rounded-full px-4 text-sm font-extrabold text-white disabled:opacity-60">
+              Turn on notifications
+            </button>
+          ) : null}
+          <button type="button" onClick={close} className="text-muted-ink min-h-11 rounded-full px-4 text-sm font-bold">
+            Not now
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

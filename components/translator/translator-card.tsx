@@ -23,6 +23,9 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { ModeSelector } from "@/components/translator/mode-selector";
+import { NextStyles, type NextStyleOption } from "@/components/translator/next-styles";
+import { takeCarryText } from "@/lib/carry-text";
+import { recordTranslation } from "@/lib/engagement";
 
 const LOADING_COPY = "Composing your translation...";
 const RESULT_PIN_TRANSLATOR_MAX = 96;
@@ -430,6 +433,7 @@ interface TranslatorCardProps {
   shareUrl?: string;
   pinImageUrl?: string;
   attributionEnabled?: boolean;
+  nextStyles?: NextStyleOption[];
 }
 
 function PinterestIcon({ className }: { className?: string }) {
@@ -450,6 +454,7 @@ export function TranslatorCard({
   shareUrl,
   pinImageUrl,
   attributionEnabled = false,
+  nextStyles = [],
 }: TranslatorCardProps) {
   const initialMode = translator.modes[0]?.key || "";
   const storagePrefix = useMemo(
@@ -635,6 +640,21 @@ export function TranslatorCard({
     });
   }, [attributionEnabled, translator.slug]);
 
+  // A "same text, new style" click from another translator hands its text over.
+  // Translate it straight away so the visitor lands on a finished result.
+  const carryHandledRef = useRef(false);
+  useEffect(() => {
+    if (carryHandledRef.current) return;
+    carryHandledRef.current = true;
+    const carried = takeCarryText();
+    if (!carried) return;
+    setInputText(carried);
+    setOutputText("");
+    setTranslatedSourceText("");
+    void translate(carried);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function trackInputStarted(nextValue: string) {
     if (
       !attributionEnabled ||
@@ -671,8 +691,8 @@ export function TranslatorCard({
     setIsPreparingResultPin(false);
   }
 
-  async function translate() {
-    const sourceText = inputText.trim();
+  async function translate(textOverride?: string) {
+    const sourceText = (textOverride ?? inputText).trim();
     if (!sourceText) {
       setError("Please enter some text first.");
       return;
@@ -722,6 +742,7 @@ export function TranslatorCard({
         direction,
         inputLength: sourceText.length,
       });
+      recordTranslation();
     } catch {
       setError("We couldn't refine that text just now.");
     } finally {
@@ -1254,6 +1275,14 @@ export function TranslatorCard({
             </div>
           </div>
         </div>
+
+        {outputText.trim() && !isLoading ? (
+          <NextStyles
+            options={nextStyles}
+            sourceText={translatedSourceText || inputText}
+            currentSlug={translator.slug}
+          />
+        ) : null}
 
         <div className="border-border mt-5 hidden flex-col gap-3 border-t border-dashed pt-5 md:flex">
           <div className="flex flex-wrap items-center gap-2">
