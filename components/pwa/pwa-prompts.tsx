@@ -8,6 +8,7 @@ import { trackGrowthEvent } from "@/lib/analytics-events";
 import { ENGAGEMENT_EVENT, readTranslationCount } from "@/lib/engagement";
 import { copyText } from "@/lib/copy-text";
 import { isInAppBrowser } from "@/lib/in-app-browser";
+import { ADD_TO_HOME_PARAM, ADD_TO_HOME_VALUE, buildOpenInBrowserUrl } from "@/lib/open-in-browser";
 import {
   getExistingSubscription,
   pushSupported,
@@ -72,6 +73,7 @@ export function PwaPrompts() {
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [showIosSteps, setShowIosSteps] = useState(false);
   const [status, setStatus] = useState<"idle" | "busy" | "error">("idle");
+  const [handoffFailed, setHandoffFailed] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   useEffect(() => {
@@ -105,7 +107,15 @@ export function PwaPrompts() {
       return setView(show ? "open-browser" : null);
     }
 
-    if (count >= 2 && !standalone && !recentlyDismissed(INSTALL_DISMISS_KEY, INSTALL_SNOOZE_DAYS)) {
+    // Arriving from the in-app browser's "Open in Safari/Chrome" button: show the
+    // install step straight away, even on a fresh browser with no translations.
+    const arrived = new URLSearchParams(window.location.search).get(ADD_TO_HOME_PARAM) === ADD_TO_HOME_VALUE;
+    if (
+      !standalone &&
+      ((count >= 2 && !recentlyDismissed(INSTALL_DISMISS_KEY, INSTALL_SNOOZE_DAYS)) ||
+        (arrived && !recentlyDismissed(INSTALL_DISMISS_KEY, 1)))
+    ) {
+      if (arrived && ios) setShowIosSteps(true);
       if (installEvent) return setView("install-android");
       if (ios) return setView("install-ios");
     }
@@ -166,6 +176,20 @@ export function PwaPrompts() {
     setView(null);
   }
 
+  function openInBrowser() {
+    const target = buildOpenInBrowserUrl(window.location.href, navigator.userAgent);
+    trackGrowthEvent("pwa_open_browser_tap", { available: target ? "yes" : "no" });
+    if (!target) {
+      setHandoffFailed(true);
+      return;
+    }
+    window.location.href = target;
+    // If the app stays in front, the hand-off was blocked: show the manual route.
+    window.setTimeout(() => {
+      if (document.visibilityState === "visible") setHandoffFailed(true);
+    }, 1800);
+  }
+
   async function copyLink() {
     const url = new URL(window.location.href);
     url.search = "";
@@ -182,9 +206,13 @@ export function PwaPrompts() {
     setView(null);
   }
 
-  const openHint = isIos()
-    ? "Tap the share or compass icon, then Open in Safari. From there you can add SayTwist to your home screen."
-    : "Tap the three dots, then Open in Chrome. From there you can add SayTwist to your home screen.";
+  const ios = isIos();
+  const browserName = ios ? "Safari" : "Chrome";
+  const openHint = handoffFailed
+    ? ios
+      ? "Tap the share or compass icon, then Open in Safari. Or copy the link and paste it in Safari."
+      : "Tap the three dots, then Open in Chrome. Or copy the link and paste it in Chrome."
+    : `Open SayTwist in ${browserName} to add it to your home screen. It takes two taps.`;
   const copy =
     view === "push"
       ? { title: "Get one fun twist a day", body: "A daily notification with a translator to try. Turn off any time." }
@@ -241,9 +269,16 @@ export function PwaPrompts() {
             </button>
           ) : null}
           {view === "open-browser" ? (
-            <button type="button" onClick={() => void copyLink()} className="bg-brand-500 min-h-11 flex-1 rounded-full px-4 text-sm font-extrabold text-white">
-              {copyState === "copied" ? "Link copied" : copyState === "failed" ? "Copy not available" : "Copy link"}
-            </button>
+            <>
+              <button type="button" onClick={openInBrowser} className="bg-brand-500 min-h-11 flex-1 rounded-full px-4 text-sm font-extrabold text-white">
+                {`Open in ${browserName}`}
+              </button>
+              {handoffFailed ? (
+                <button type="button" onClick={() => void copyLink()} className="border-brand-200 text-brand-800 min-h-11 rounded-full border px-4 text-sm font-bold">
+                  {copyState === "copied" ? "Link copied" : copyState === "failed" ? "Copy failed" : "Copy link"}
+                </button>
+              ) : null}
+            </>
           ) : null}
           {view === "push" ? (
             <button type="button" onClick={() => void enablePush()} disabled={status === "busy"} className="bg-brand-500 min-h-11 flex-1 rounded-full px-4 text-sm font-extrabold text-white disabled:opacity-60">

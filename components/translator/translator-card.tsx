@@ -3,6 +3,7 @@
 import { copyText } from "@/lib/copy-text";
 import { isInAppBrowser } from "@/lib/in-app-browser";
 import { openExternal } from "@/lib/open-external";
+import { shareLink } from "@/lib/share";
 import { trackTranslationCompleted } from "@/lib/analytics-events";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -829,7 +830,30 @@ export function TranslatorCard({
     window.speechSynthesis.speak(utterance);
   }
 
+  async function shareInAppBrowser(text: string) {
+    const url = shareUrl || window.location.href;
+    const outcome = await shareLink({ title: translator.name, text, url });
+    if (outcome === "copied") {
+      toast({
+        title: "Link copied",
+        description: "Paste it in Pinterest, Messages or any app to share.",
+      });
+    } else if (outcome === "failed") {
+      toast({
+        title: "Share unavailable",
+        description: "Copy the page address from your browser menu to share it.",
+        variant: "error",
+      });
+    }
+  }
+
   function handlePinterestShare() {
+    // Pinterest's own in-app browser cannot open Pinterest's pin-creation page,
+    // so use the phone's share sheet (or copy the link) there instead.
+    if (typeof window !== "undefined" && isInAppBrowser()) {
+      void shareInAppBrowser(`${translator.name} — ${translator.shortDescription}`);
+      return;
+    }
     const pageUrl =
       shareUrl || (typeof window !== "undefined" ? window.location.href : "");
     const mediaUrl =
@@ -959,6 +983,12 @@ export function TranslatorCard({
       return;
     }
 
+    if (isInAppBrowser()) {
+      // No image upload or pop-up here: share the text and link straight away.
+      await shareInAppBrowser(`${translator.name}: ${outputText}`);
+      return;
+    }
+
     if (isPreparingResultPin) {
       return;
     }
@@ -973,16 +1003,11 @@ export function TranslatorCard({
       return;
     }
 
-    const preparedUrl = await prepareResultPin({
+    await prepareResultPin({
       sourceText: translatedSourceText,
       translatedText: outputText,
       announceFailure: true,
     });
-    // In-app browsers cannot show the second "Continue" tap as a pop-up, but
-    // they can navigate, so continue straight away there.
-    if (preparedUrl && isInAppBrowser()) {
-      openPinterestIntent(preparedUrl, outputText);
-    }
   }
 
   const resultShareLabel = isPreparingResultPin
