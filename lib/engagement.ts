@@ -23,6 +23,3 @@ export function recordTranslation() {
     // Storage may be blocked; prompts simply never appear.
   }
 }
-
-/** Fired by the footer link to open the install prompt on demand, ignoring snoozes. */
-export const SHOW_INSTALL_EVENT = "saytwist:show-install";

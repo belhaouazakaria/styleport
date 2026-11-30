@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { ModeSelector } from "@/components/translator/mode-selector";
+import { InstallCard } from "@/components/pwa/install-card";
 import { NextStyles, type NextStyleOption } from "@/components/translator/next-styles";
 import { takeCarryText } from "@/lib/carry-text";
 import { recordTranslation } from "@/lib/engagement";
@@ -1315,6 +1316,8 @@ export function TranslatorCard({
             currentSlug={translator.slug}
           />
         ) : null}
+
+        {outputText.trim() && !isLoading ? <InstallCard /> : null}
 
         <div className="border-border mt-5 hidden flex-col gap-3 border-t border-dashed pt-5 md:flex">
           <div className="flex flex-wrap items-center gap-2">
