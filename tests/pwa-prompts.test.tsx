@@ -58,8 +58,37 @@ describe("PwaPrompts", () => {
     render(<PwaPrompts />);
     expect(await screen.findByText("Keep SayTwist on your phone")).toBeTruthy();
     expect(screen.queryByText("Add SayTwist to your home screen")).toBeNull();
-    expect(screen.getByText(/Open in Safari/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open in Safari" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull();
+  });
+
+  it("offers a manual route when the hand-off to Safari is blocked", async () => {
+    setUa(IPHONE + " Pinterest for iOS");
+    setCount(5);
+    render(<PwaPrompts />);
+    await screen.findByText("Keep SayTwist on your phone");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      act(() => screen.getByRole("button", { name: "Open in Safari" }).click());
+      await act(async () => { vi.advanceTimersByTime(2000); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await screen.findByRole("button", { name: "Copy link" })).toBeTruthy();
+    expect(screen.getByText(/paste it in Safari/)).toBeTruthy();
+  });
+
+  it("shows the install steps right away when arriving from the in-app hand-off", async () => {
+    setUa(IPHONE);
+    setCount(0);
+    window.history.pushState({}, "", "/translators/jester-translator?add=home");
+    try {
+      render(<PwaPrompts />);
+      expect(await screen.findByText("Add SayTwist to your home screen")).toBeTruthy();
+      expect(screen.getByText("Add to Home Screen")).toBeTruthy();
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
   });
 
   it("stays quiet in in-app browsers before two translations", async () => {
