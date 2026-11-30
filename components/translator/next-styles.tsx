@@ -15,6 +15,12 @@ const TILE_TONES = [
   "bg-[#c4b5fd] shadow-[0_4px_0_#8b5cf6]",
 ];
 
+/** Tiles are all translators, so the trailing word only makes long names wrap. */
+export function tileLabel(name: string) {
+  const short = name.replace(/\s+Translator$/i, "").trim();
+  return short || name;
+}
+
 export interface NextStyleOption {
   slug: string;
   name: string;
@@ -72,7 +78,7 @@ export function NextStyles({ options, sourceText, currentSlug }: NextStylesProps
             onClick={() => go(option.slug, "chip")}
             className={`text-ink flex min-h-14 items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-[0.95rem] leading-tight font-extrabold active:translate-y-0.5 active:shadow-none ${TILE_TONES[index % TILE_TONES.length]}`}
           >
-            <span className="min-w-0">{option.name}</span>
+            <span className="min-w-0">{tileLabel(option.name)}</span>
             <ArrowRight className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
           </a>
         ))}
