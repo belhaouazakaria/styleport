@@ -10,7 +10,7 @@ import { logWarn } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { assessTranslatorIndexingEligibility } from "@/lib/indexing-eligibility";
 import { getAppBaseUrl } from "@/lib/env";
-import { isSitemapWorthy } from "@/lib/seo/sitemap-keep";
+import { isSitemapWorthy, SITEMAP_KEEP_SLUGS } from "@/lib/seo/sitemap-keep";
 import { deleteStoredShareImage, ensureTranslatorShareImageById } from "@/lib/share-images";
 import { ensureUniqueTranslatorSlug } from "@/lib/slug";
 import { getAppSettings } from "@/lib/settings";
@@ -2176,4 +2176,40 @@ export async function getPublicTranslatorDirectory(): Promise<PublicTranslatorDi
   return [...groups.values()]
     .sort((a, b) => a.sortOrder - b.sortOrder || (a.category?.name || "~").localeCompare(b.category?.name || "~"))
     .map((group) => ({ category: group.category, translators: group.translators }));
+}
+
+export interface NextStyleOption {
+  slug: string;
+  name: string;
+}
+
+const NEXT_STYLE_CACHE_TTL_MS = 5 * 60_000;
+let nextStylePool: { expiresAt: number; rows: NextStyleOption[] } | null = null;
+
+function stableHash(value: string) {
+  let hash = 0;
+  for (const char of value) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash;
+}
+
+/**
+ * Translators offered as "same text, new twist" after a result. Only proven
+ * pages (the sitemap keep-list: already indexed or already earning clicks) are
+ * promoted, and the window rotates by the current slug so different pages
+ * surface different styles instead of everyone seeing the same six.
+ */
+export async function getNextStyleOptions(currentSlug: string, limit = 6): Promise<NextStyleOption[]> {
+  const now = Date.now();
+  if (!nextStylePool || nextStylePool.expiresAt <= now) {
+    const rows = await prisma.translator.findMany({
+      where: { isActive: true, archivedAt: null, slug: { in: Array.from(SITEMAP_KEEP_SLUGS) } },
+      select: { slug: true, name: true },
+      orderBy: { slug: "asc" },
+    });
+    nextStylePool = { expiresAt: now + NEXT_STYLE_CACHE_TTL_MS, rows };
+  }
+  const pool = nextStylePool.rows.filter((row) => row.slug !== currentSlug);
+  if (pool.length <= limit) return pool;
+  const start = stableHash(currentSlug) % pool.length;
+  return Array.from({ length: limit }, (_, index) => pool[(start + index) % pool.length]);
 }
