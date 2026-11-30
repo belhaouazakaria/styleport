@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { NextStyles } from "@/components/translator/next-styles";
+import { NextStyles, tileLabel } from "@/components/translator/next-styles";
 import { storeCarryText, takeCarryText } from "@/lib/carry-text";
 
 const options = [
@@ -31,6 +31,13 @@ describe("next style chips", () => {
     expect(container.firstChild).toBeNull();
     const second = render(<NextStyles options={[{ slug: "current", name: "Current" }]} sourceText="hi" currentSlug="current" />);
     expect(second.container.firstChild).toBeNull();
+  });
+
+  it("drops the redundant Translator suffix from tile labels", () => {
+    expect(tileLabel("Muffled Voice Translator")).toBe("Muffled Voice");
+    expect(tileLabel("Opposite Translator Translator")).toBe("Opposite Translator");
+    expect(tileLabel("Translator")).toBe("Translator");
+    expect(tileLabel("Mockery")).toBe("Mockery");
   });
 
   it("caps carried text length", () => {
