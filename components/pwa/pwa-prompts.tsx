@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { trackGrowthEvent } from "@/lib/analytics-events";
-import { ENGAGEMENT_EVENT, readTranslationCount } from "@/lib/engagement";
+import { ENGAGEMENT_EVENT, SHOW_INSTALL_EVENT, readTranslationCount } from "@/lib/engagement";
 import { copyText } from "@/lib/copy-text";
 import { isInAppBrowser } from "@/lib/in-app-browser";
 import { ADD_TO_HOME_PARAM, ADD_TO_HOME_VALUE, buildOpenInBrowserUrl } from "@/lib/open-in-browser";
@@ -22,12 +22,14 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-type View = "install-android" | "install-ios" | "open-browser" | "push" | null;
+type View = "install-android" | "install-ios" | "install-manual" | "open-browser" | "push" | null;
 
 const INSTALL_DISMISS_KEY = "saytwist:pwa-install-dismissed";
 const PUSH_DISMISS_KEY = "saytwist:push-dismissed";
 const OPEN_BROWSER_DISMISS_KEY = "saytwist:open-browser-dismissed";
 const INSTALL_SNOOZE_DAYS = 14;
+// In-app browsers are the main route to an install, so ask again sooner.
+const OPEN_BROWSER_SNOOZE_DAYS = 1;
 const PUSH_SNOOZE_DAYS = 30;
 
 function recentlyDismissed(key: string, days: number) {
@@ -73,6 +75,7 @@ export function PwaPrompts() {
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [showIosSteps, setShowIosSteps] = useState(false);
   const [status, setStatus] = useState<"idle" | "busy" | "error">("idle");
+  const [forced, setForced] = useState(false);
   const [handoffFailed, setHandoffFailed] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
@@ -103,7 +106,7 @@ export function PwaPrompts() {
     const ios = isIos();
 
     if (isInAppBrowser()) {
-      const show = count >= 2 && !recentlyDismissed(OPEN_BROWSER_DISMISS_KEY, INSTALL_SNOOZE_DAYS);
+      const show = forced || (count >= 2 && !recentlyDismissed(OPEN_BROWSER_DISMISS_KEY, OPEN_BROWSER_SNOOZE_DAYS));
       return setView(show ? "open-browser" : null);
     }
 
@@ -112,12 +115,15 @@ export function PwaPrompts() {
     const arrived = new URLSearchParams(window.location.search).get(ADD_TO_HOME_PARAM) === ADD_TO_HOME_VALUE;
     if (
       !standalone &&
-      ((count >= 2 && !recentlyDismissed(INSTALL_DISMISS_KEY, INSTALL_SNOOZE_DAYS)) ||
+      (forced ||
+        (count >= 2 && !recentlyDismissed(INSTALL_DISMISS_KEY, INSTALL_SNOOZE_DAYS)) ||
         (arrived && !recentlyDismissed(INSTALL_DISMISS_KEY, 1)))
     ) {
-      if (arrived && ios) setShowIosSteps(true);
+      if ((arrived || forced) && ios) setShowIosSteps(true);
       if (installEvent) return setView("install-android");
       if (ios) return setView("install-ios");
+      // Asked for on demand, but the browser offers no install button.
+      if (forced) return setView("install-manual");
     }
 
     const canAskPush =
@@ -129,15 +135,18 @@ export function PwaPrompts() {
       (!ios || standalone);
     if (canAskPush && !(await getExistingSubscription())) return setView("push");
     setView(null);
-  }, [hidden, installEvent]);
+  }, [hidden, installEvent, forced]);
 
   useEffect(() => {
     // Evaluated after render so storage and browser APIs are available.
     const timer = window.setTimeout(() => void evaluate(), 0);
+    const onShowInstall = () => setForced(true);
     window.addEventListener(ENGAGEMENT_EVENT, evaluate);
+    window.addEventListener(SHOW_INSTALL_EVENT, onShowInstall);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener(ENGAGEMENT_EVENT, evaluate);
+      window.removeEventListener(SHOW_INSTALL_EVENT, onShowInstall);
     };
   }, [evaluate]);
 
@@ -203,6 +212,7 @@ export function PwaPrompts() {
     dismiss(view === "push" ? PUSH_DISMISS_KEY : view === "open-browser" ? OPEN_BROWSER_DISMISS_KEY : INSTALL_DISMISS_KEY);
     trackGrowthEvent("pwa_prompt_closed", { kind: view ?? "" });
     setShowIosSteps(false);
+    setForced(false);
     setView(null);
   }
 
@@ -218,7 +228,9 @@ export function PwaPrompts() {
       ? { title: "Get one fun twist a day", body: "A daily notification with a translator to try. Turn off any time." }
       : view === "open-browser"
         ? { title: "Keep SayTwist on your phone", body: openHint }
-        : { title: "Add SayTwist to your home screen", body: "Open it in one tap, like an app. Free, no download." };
+        : view === "install-manual"
+          ? { title: "Add SayTwist to your home screen", body: "Open your browser menu (the three dots) and tap Add to Home screen." }
+          : { title: "Add SayTwist to your home screen", body: "Open it in one tap, like an app. Free, no download." };
 
   return (
     <div
