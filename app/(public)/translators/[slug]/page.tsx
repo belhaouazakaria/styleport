@@ -199,13 +199,8 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
           pinImageUrl={pinImageUrl}
           attributionEnabled={attributionEnabled}
           nextStyles={nextStyleOptions}
+          adSlot={ads.length > 1 ? <AdSlot placement={ads[1]} adSenseClientId={settings.adSenseClientId} /> : null}
         />
-
-        {ads.length > 1 ? (
-          <section className="mx-auto mt-6 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-            <AdSlot placement={ads[1]} adSenseClientId={settings.adSenseClientId} />
-          </section>
-        ) : null}
 
         {pageBlocks && pageLayout ? (
           <TranslatorPageSections page={pageBlocks} layout={pageLayout} editorial={translator.editorial} />
