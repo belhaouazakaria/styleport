@@ -20,6 +20,7 @@ import {
 } from "@/lib/growth/translator/constants";
 import { runGrowthWorker } from "@/lib/growth/worker";
 import { prisma } from "@/lib/prisma";
+import { buildPerformanceIdea, loadTranslatorPerformance } from "@/lib/growth/translator/performance-idea";
 
 const APP = "/home/saytwist/htdocs/saytwist.com";
 const NODE = "/home/saytwist/.nvm/versions/node/v24.20.0/bin/node";
@@ -190,6 +191,60 @@ async function runScopedContentJob(input: {
   return jobId!;
 }
 
+/**
+ * Fallback when there is no usable market research: a new translator for the
+ * audience of our best-performing translators on Pinterest. One per UTC day.
+ */
+async function preparePerformanceBackedTranslator(day: string) {
+  const idea = buildPerformanceIdea(await loadTranslatorPerformance(day));
+  if (!idea) return { selected: 0, prepared: 0, status: "RESEARCH_MISSING" as const };
+  const idempotencyKey = "performance-idea-translator:" + day;
+  const prior = await prisma.growthDecision.findUnique({ where: { idempotencyKey } });
+  let decisionId: string;
+  if (prior) {
+    if (prior.status !== GrowthDecisionStatus.PROPOSED) return { selected: 0, prepared: 0, status: "ALREADY_ATTEMPTED" as const };
+    decisionId = prior.id;
+  } else {
+    const decision = await prisma.growthDecision.create({ data: {
+      opportunityId: null,
+      type: "CREATE_TRANSLATOR",
+      status: GrowthDecisionStatus.PROPOSED,
+      decisionModelVersion: TRANSLATOR_AUTOPILOT_VERSION,
+      qualityModelVersion: TRANSLATOR_QUALITY_VERSION,
+      dedupeModelVersion: TRANSLATOR_DEDUPE_VERSION,
+      confidence: idea.score,
+      reasonCodes: ["TOP_TRANSLATOR_PERFORMANCE_IDEA", "ORIGINAL_TRANSLATOR_REQUIRED"],
+      idempotencyKey,
+      evidence: {
+        opportunityType: "TOP_PERFORMER_COMPANION",
+        score: idea.score,
+        confidence: idea.score,
+        evidenceQuality: "KNOWN",
+        clusterName: idea.clusterName,
+        topPerformers: idea.winners,
+        intendedNeed: idea.intendedNeed,
+        sourceReasonCodes: ["TOP_TRANSLATOR_PERFORMANCE_IDEA", "EDITORIAL_QUALITY_AND_DEDUPE_REQUIRED"],
+        representativePins: [],
+        mappedTranslatorIds: [],
+      } as Prisma.InputJsonValue,
+    } });
+    decisionId = decision.id;
+    await recordGrowthActivity({
+      actorKind: GrowthActivityActorKind.WORKER,
+      entityType: "GrowthDecision", entityId: decision.id,
+      action: "PERFORMANCE_TRANSLATOR_DECISION_CREATED",
+      toState: decision.status,
+      correlationKey: idempotencyKey,
+      summary: { winners: idea.winners.map(item => item.slug) },
+    });
+  }
+  await runScopedContentJob({ type: GrowthJobType.TRANSLATOR_AUTOPILOT_EXECUTE,
+    key: idempotencyKey + ":execute", payload: { decisionId } });
+  const final = await prisma.growthDecision.findUnique({ where: { id: decisionId }, select: { status: true } });
+  const complete = final?.status === GrowthDecisionStatus.COMPLETED;
+  return { selected: 1, prepared: complete ? 1 : 0, status: complete ? "PREPARED" as const : "QUALITY_OR_BUDGET_BLOCKED" as const };
+}
+
 async function prepareResearchBackedTranslator(day: string, desired: number) {
   if (desired <= 0) return { selected: 0, prepared: 0, status: "OWNER_DISABLED" as const };
   const dayStart = new Date(day + "T00:00:00.000Z");
@@ -203,7 +258,7 @@ async function prepareResearchBackedTranslator(day: string, desired: number) {
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, createdAt: true, summary: true },
   });
-  if (!research) return { selected: 0, prepared: 0, status: "RESEARCH_MISSING" as const };
+  if (!research) return preparePerformanceBackedTranslator(day);
   const summary = research.summary as { signals?: unknown } | null;
   const signals = Array.isArray(summary?.signals) ? summary.signals : [];
   const candidate = selectResearchTranslatorSignal(signals);
@@ -260,7 +315,10 @@ async function prepareResearchBackedTranslator(day: string, desired: number) {
     const complete = final?.status === GrowthDecisionStatus.COMPLETED;
     return { selected: 1, prepared: complete ? 1 : 0, status: complete ? "PREPARED" as const : "QUALITY_OR_BUDGET_BLOCKED" as const };
   }
-  return { selected: 0, prepared: 0, status: "NO_QUALIFIED_RESEARCH" as const };
+  const fallback = await preparePerformanceBackedTranslator(day);
+  return fallback.status === "RESEARCH_MISSING"
+    ? { selected: 0, prepared: 0, status: "NO_QUALIFIED_RESEARCH" as const }
+    : fallback;
 }
 
 export async function runAutonomousPreparation(day: string) {
