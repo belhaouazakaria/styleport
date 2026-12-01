@@ -13,6 +13,8 @@ const HOURS = [10, 12, 14, 16, 18, 20, 22] as const;
 const INVENTORY_AGE_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
+const HOURLY_RESERVE_LIMIT = 45;
+const DAILY_RESERVE_LIMIT = 700;
 export function assertPinMaintenanceRuntime(
   env: Record<string, string | undefined>, deployed: string,
   identity: { username: string; uid: number; cwd: string; node: string },
@@ -151,9 +153,12 @@ export async function runBoundedPinMaintenance(now = new Date()) {
       tx.growthActivity.count({ where: { ...where,
         createdAt: { gte: new Date(now.getTime() - DAY_MS) } } }),
     ]);
-    // Leave ample reserved request headroom for publisher, daily analytics
-    // and the approved daily observer; global budget remains authoritative.
-    if (hourly >= 2 || daily >= 10) return { status: "SKIPPED_BUDGET" as const };
+    // Leave ample headroom under the shared global ceilings (60/hour, 800/day)
+    // for publisher, daily analytics and the observer; the durable global
+    // budget remains authoritative for the request itself.
+    if (hourly >= HOURLY_RESERVE_LIMIT || daily >= DAILY_RESERVE_LIMIT) {
+      return { status: "SKIPPED_BUDGET" as const };
+    }
     await recordGrowthActivity({
       actorKind: GrowthActivityActorKind.SYSTEM,
       entityType: "GrowthPinterestAccount", entityId: account.id,
