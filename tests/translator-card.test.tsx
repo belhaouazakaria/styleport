@@ -79,10 +79,9 @@ describe("TranslatorCard", () => {
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockReset();
 
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: vi.fn().mockResolvedValue(undefined),
-      },
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
     });
 
     localStorage.clear();
@@ -439,5 +438,45 @@ describe("TranslatorCard", () => {
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(screen.getByLabelText("Output text")).toHaveValue("Most splendid greetings"));
     vi.useRealTimers();
+  });
+
+  it("uses the phone share sheet, and a cancelled sheet leaves the result locked", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(async (url: string) => {
+      const body = String(url).includes("/api/translate")
+        ? { ok: true, result: "Most splendid greetings" }
+        : String(url).includes("/share-unlock/start")
+          ? { ok: true, token: "1796252228877.fjyKFbCohwr7F2BqXGhKZrI0" }
+          : { ok: true };
+      return { ok: true, json: async () => body };
+    });
+    const share = vi.fn().mockRejectedValue(new DOMException("cancelled", "AbortError"));
+    Object.assign(navigator, { share });
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) =>
+        ({ matches: query.includes("coarse"), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), onchange: null, dispatchEvent: vi.fn() }) as unknown as MediaQueryList,
+    });
+    const openSpy = vi.spyOn(window, "open").mockReturnValue({} as Window);
+    openSpy.mockClear();
+    render(
+      <ToastProvider>
+        <TranslatorCard translator={translator} shareGate={{ enabled: true, freeResults: 1, passHours: 4 }} />
+      </ToastProvider>,
+    );
+    await user.type(screen.getByRole("textbox", { name: /input/i }), "hello");
+    await user.click(screen.getAllByRole("button", { name: /^translate$/i })[0]);
+    await waitFor(() => expect(screen.getByLabelText("Output text")).toHaveValue("Most splendid greetings"));
+    await user.click(screen.getAllByRole("button", { name: /^translate$/i })[0]);
+    await user.click(await screen.findByRole("button", { name: /share on pinterest to reveal/i }));
+
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(share.mock.calls[0][0].url).toContain("utm_medium=user_share");
+    expect(openSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("button", { name: /share on pinterest to reveal/i })).toBeEnabled());
+    expect(screen.getByLabelText("Output text")).not.toHaveValue("Most splendid greetings");
+    Object.assign(navigator, { share: undefined });
+    Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: undefined });
   });
 });
