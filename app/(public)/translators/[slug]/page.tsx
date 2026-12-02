@@ -199,6 +199,11 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
           pinImageUrl={pinImageUrl}
           attributionEnabled={attributionEnabled}
           nextStyles={nextStyleOptions}
+          shareGate={{
+            enabled: settings.shareUnlockEnabled,
+            freeResults: settings.shareUnlockFreeResults,
+            passHours: settings.shareUnlockPassHours,
+          }}
           adSlot={ads.length > 1 ? <AdSlot placement={ads[1]} adSenseClientId={settings.adSenseClientId} /> : null}
         />
 

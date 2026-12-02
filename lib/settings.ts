@@ -32,6 +32,9 @@ const defaultSettings: AppSettings = {
   faviconUrl: "",
   logoDesktopHeight: 40,
   logoMobileHeight: 32,
+  shareUnlockEnabled: true,
+  shareUnlockFreeResults: 2,
+  shareUnlockPassHours: 4,
 };
 
 let appSettingsCache:
@@ -100,6 +103,18 @@ function mapRowsToSettings(rows: Array<{ key: string; value: unknown }>): AppSet
       typeof map.get(APP_SETTING_KEYS.LOGO_MOBILE_HEIGHT) === "number"
         ? (map.get(APP_SETTING_KEYS.LOGO_MOBILE_HEIGHT) as number)
         : defaultSettings.logoMobileHeight,
+    shareUnlockEnabled:
+      typeof map.get(APP_SETTING_KEYS.SHARE_UNLOCK_ENABLED) === "boolean"
+        ? (map.get(APP_SETTING_KEYS.SHARE_UNLOCK_ENABLED) as boolean)
+        : defaultSettings.shareUnlockEnabled,
+    shareUnlockFreeResults:
+      typeof map.get(APP_SETTING_KEYS.SHARE_UNLOCK_FREE_RESULTS) === "number"
+        ? (map.get(APP_SETTING_KEYS.SHARE_UNLOCK_FREE_RESULTS) as number)
+        : defaultSettings.shareUnlockFreeResults,
+    shareUnlockPassHours:
+      typeof map.get(APP_SETTING_KEYS.SHARE_UNLOCK_PASS_HOURS) === "number"
+        ? (map.get(APP_SETTING_KEYS.SHARE_UNLOCK_PASS_HOURS) as number)
+        : defaultSettings.shareUnlockPassHours,
   };
 }
 
@@ -173,6 +188,9 @@ export async function updateAppSettings(settings: AppSettings): Promise<void> {
     [APP_SETTING_KEYS.FAVICON_URL, settings.faviconUrl],
     [APP_SETTING_KEYS.LOGO_DESKTOP_HEIGHT, settings.logoDesktopHeight],
     [APP_SETTING_KEYS.LOGO_MOBILE_HEIGHT, settings.logoMobileHeight],
+    [APP_SETTING_KEYS.SHARE_UNLOCK_ENABLED, settings.shareUnlockEnabled],
+    [APP_SETTING_KEYS.SHARE_UNLOCK_FREE_RESULTS, settings.shareUnlockFreeResults],
+    [APP_SETTING_KEYS.SHARE_UNLOCK_PASS_HOURS, settings.shareUnlockPassHours],
   ] as const;
 
   await prisma.$transaction(

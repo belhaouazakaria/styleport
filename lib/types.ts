@@ -333,6 +333,12 @@ export interface AppSettings {
   faviconUrl: string;
   logoDesktopHeight: number;
   logoMobileHeight: number;
+  /** Ask for a Pinterest share to reveal some results. */
+  shareUnlockEnabled: boolean;
+  /** Results a visitor gets free before each locked one (2 = every 3rd is locked). */
+  shareUnlockFreeResults: number;
+  /** Hours without locks after a confirmed share. */
+  shareUnlockPassHours: number;
 }
 
 export interface AutoFeaturedTranslatorSummary {
