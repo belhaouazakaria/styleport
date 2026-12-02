@@ -39,7 +39,8 @@ export function parseGate(raw: string): GateState {
 
 /** Counts a new result and locks it when the visitor has used their free ones. */
 export function registerResult(state: GateState, config: GateConfig, output: string, now: number): GateState {
-  if (!config.enabled || !output.trim() || state.passUntil > now) {
+  // A stored pass only counts while the current setting still grants passes.
+  if (!config.enabled || !output.trim() || (config.passHours > 0 && state.passUntil > now)) {
     return { ...state, lockedOutput: null, pending: null };
   }
   const results = state.results + 1;

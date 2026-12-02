@@ -240,7 +240,7 @@ export const settingsSchema = z.object({
   logoMobileHeight: z.number().int().min(20).max(64).default(32),
   shareUnlockEnabled: z.boolean().default(true),
   shareUnlockFreeResults: z.number().int().min(1).max(20).default(2),
-  shareUnlockPassHours: z.number().int().min(0).max(72).default(4),
+  shareUnlockPassHours: z.number().int().min(0).max(72).default(0),
 });
 
 export const translatorRequestSchema = z.object({

@@ -34,7 +34,7 @@ const defaultSettings: AppSettings = {
   logoMobileHeight: 32,
   shareUnlockEnabled: true,
   shareUnlockFreeResults: 2,
-  shareUnlockPassHours: 4,
+  shareUnlockPassHours: 0,
 };
 
 let appSettingsCache:

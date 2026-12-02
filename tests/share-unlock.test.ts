@@ -33,6 +33,14 @@ describe("share gate frequency", () => {
     expect(state.lockedOutput).toBe("g");
   });
 
+  it("ignores a stored pass when passes are switched off", () => {
+    const withPass = { ...EMPTY_GATE, passUntil: 10_000_000 };
+    const noPass = { ...config, passHours: 0 };
+    let state = withPass;
+    for (let i = 0; i < 3; i++) state = registerResult(state, noPass, `r${i}`, 1_000);
+    expect(state.lockedOutput).toBe("r2");
+  });
+
   it("survives corrupt storage", () => {
     expect(parseGate("not json")).toEqual(EMPTY_GATE);
   });
