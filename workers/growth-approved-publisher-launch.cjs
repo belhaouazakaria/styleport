@@ -17,6 +17,7 @@ const ALLOWED = new Set([
   "GROWTH_APPROVED_PUBLISHER=QUOTA_PAUSED",
   "GROWTH_APPROVED_PUBLISHER=PUBLISHED",
   "GROWTH_APPROVED_PUBLISHER=RECONCILIATION_PENDING",
+  "GROWTH_APPROVED_PUBLISHER=SKIPPED_BUSY",
 ]);
 
 function run() {
@@ -44,10 +45,15 @@ function run() {
   }
   if (system(["show", "-P", "Result", "saytwist-growth-lease-watchdog.service"]).stdout.trim() !== "success" ||
       !system(["show", "-P", "Environment", "saytwist-growth-lease-watchdog.service"]).stdout.includes(
-        "WATCHDOG_EXPECTED_RELEASE_SHA=" + sha) ||
-      system(["is-active", "--quiet", "saytwist-growth-autonomous-cycle.service"]).status === 0 ||
-      system(["is-active", "--quiet", "saytwist-growth-daily-observe.service"]).status === 0) {
+        "WATCHDOG_EXPECTED_RELEASE_SHA=" + sha)) {
     throw Error("APPROVED_PUBLISHER_WATCHDOG_OR_CYCLE_UNSAFE");
+  }
+  // A running cycle or observer is a normal overlap, not a fault: skip this
+  // five-minute tick without touching Pinterest and let the next one publish.
+  if (system(["is-active", "--quiet", "saytwist-growth-autonomous-cycle.service"]).status === 0 ||
+      system(["is-active", "--quiet", "saytwist-growth-daily-observe.service"]).status === 0) {
+    process.stdout.write("GROWTH_APPROVED_PUBLISHER=SKIPPED_BUSY\nGROWTH_APPROVED_PUBLISHER_GROWTH=OFF\nGROWTH_APPROVED_PUBLISHER_AI_CALLS=0\n");
+    return;
   }
 
   const listing = spawnSync(PM2, ["jlist"], {

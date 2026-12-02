@@ -62,4 +62,14 @@ describe("Phase14L guarded disabled-by-default publisher installation", () => {
     expect(alert).toContain("STATE_DIRECTORY");
     expect(alert).toContain("GROWTH_APPROVED_PUBLISHER_ALERT=ERROR");
   });
+
+  it("skips a tick cleanly when another Growth job is running instead of alerting", () => {
+    const launcher = readFileSync("workers/growth-approved-publisher-launch.cjs", "utf8");
+    const worker = readFileSync("workers/growth-approved-publisher.ts", "utf8");
+    expect(launcher).toContain('"GROWTH_APPROVED_PUBLISHER=SKIPPED_BUSY"');
+    expect(launcher).toContain("GROWTH_APPROVED_PUBLISHER=SKIPPED_BUSY\\nGROWTH_APPROVED_PUBLISHER_GROWTH=OFF");
+    expect(worker).toContain('return "SKIPPED_BUSY" as const');
+    // Busy is decided before any Pin is selected or any Pinterest request is made.
+    expect(worker.indexOf('"SKIPPED_BUSY"')).toBeLessThan(worker.indexOf("selectOneDue(now)"));
+  });
 });

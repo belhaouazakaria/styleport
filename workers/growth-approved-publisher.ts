@@ -147,8 +147,10 @@ export async function runApprovedPublisherOnce() {
     where: { id: "global" },
     select: { enabled: true, attributionEnabled: true, workerActivationExpiresAt: true },
   });
-  if (!settings || settings.enabled || settings.attributionEnabled ||
-      settings.workerActivationExpiresAt !== null) throw Error("PUBLISHER_GROWTH_NOT_IDLE");
+  if (!settings || settings.enabled || settings.attributionEnabled) throw Error("PUBLISHER_GROWTH_NOT_IDLE");
+  // Another bounded Growth job holds the shared lease right now. Nothing has
+  // been selected or sent to Pinterest, so skip this tick; the next one runs.
+  if (settings.workerActivationExpiresAt !== null) return "SKIPPED_BUSY" as const;
   const due: Selected = await selectOneDue(now);
   if (!due) return "IDLE" as const;
 
