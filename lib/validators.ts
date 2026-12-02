@@ -238,6 +238,9 @@ export const settingsSchema = z.object({
   faviconUrl: z.string().trim().max(500).optional().or(z.literal("")),
   logoDesktopHeight: z.number().int().min(24).max(80).default(40),
   logoMobileHeight: z.number().int().min(20).max(64).default(32),
+  shareUnlockEnabled: z.boolean().default(true),
+  shareUnlockFreeResults: z.number().int().min(1).max(20).default(2),
+  shareUnlockPassHours: z.number().int().min(0).max(72).default(4),
 });
 
 export const translatorRequestSchema = z.object({

@@ -2363,3 +2363,22 @@ model GrowthExternalAnalyticsDaily {
   @@unique([source, accountId, metricDate])
   @@index([source, metricDate])
 }
+
+/// One "share to Pinterest to reveal" attempt. A row is created when the visitor
+/// taps share and confirmed once they come back after being away long enough to
+/// plausibly have posted. Pinterest gives no completion callback, so `confirmedAt`
+/// means "left for the minimum time and returned", not "pin verified".
+model ShareUnlock {
+  id             String    @id @default(cuid())
+  nonce          String    @unique
+  translatorSlug String
+  channel        String
+  ipHash         String
+  startedAt      DateTime  @default(now())
+  confirmedAt    DateTime?
+  awaySeconds    Int?
+
+  @@index([startedAt])
+  @@index([confirmedAt])
+  @@index([translatorSlug, confirmedAt])
+}

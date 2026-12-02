@@ -53,6 +53,9 @@ export async function PUT(request: Request) {
     faviconUrl: parsed.data.faviconUrl || "",
     logoDesktopHeight: parsed.data.logoDesktopHeight ?? 40,
     logoMobileHeight: parsed.data.logoMobileHeight ?? 32,
+    shareUnlockEnabled: parsed.data.shareUnlockEnabled,
+    shareUnlockFreeResults: parsed.data.shareUnlockFreeResults,
+    shareUnlockPassHours: parsed.data.shareUnlockPassHours,
     autoFeaturedLastRecalculatedAt: parsed.data.autoFeaturedEnabled
       ? new Date().toISOString()
       : "",

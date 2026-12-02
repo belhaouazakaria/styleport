@@ -42,6 +42,9 @@ export const APP_SETTING_KEYS = {
   FAVICON_URL: "faviconUrl",
   LOGO_DESKTOP_HEIGHT: "logoDesktopHeight",
   LOGO_MOBILE_HEIGHT: "logoMobileHeight",
+  SHARE_UNLOCK_ENABLED: "shareUnlockEnabled",
+  SHARE_UNLOCK_FREE_RESULTS: "shareUnlockFreeResults",
+  SHARE_UNLOCK_PASS_HOURS: "shareUnlockPassHours",
 } as const;
 
 export const DEFAULT_CATEGORY_SLUGS = [

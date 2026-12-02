@@ -389,4 +389,55 @@ describe("TranslatorCard", () => {
     expect((await screen.findAllByRole("button", { name: /share result/i }))[0]).toBeVisible();
     expect(screen.queryByRole("button", { name: /continue to pinterest/i })).not.toBeInTheDocument();
   });
+
+  it("hides the result behind a Pinterest share and reveals it after a real trip away", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    fetchMock.mockImplementation(async (url: string) => {
+      const body = String(url).includes("/api/translate")
+        ? { ok: true, result: "Most splendid greetings" }
+        : String(url).includes("/share-unlock/start")
+          ? { ok: true, token: "tok_abcdefghijklmnop" }
+          : String(url).includes("/share-unlock/confirm")
+            ? { ok: true, outcome: "CONFIRMED", unlocked: true }
+            : { ok: false };
+      return { ok: body.ok, json: async () => body };
+    });
+    const openSpy = vi.spyOn(window, "open").mockReturnValue({} as Window);
+    openSpy.mockClear();
+    render(
+      <ToastProvider>
+        <TranslatorCard
+          translator={translator}
+          shareGate={{ enabled: true, freeResults: 1, passHours: 4 }}
+        />
+      </ToastProvider>,
+    );
+
+    const input = screen.getByRole("textbox", { name: /input/i });
+    await user.type(input, "hello");
+    await user.click(screen.getAllByRole("button", { name: /^translate$/i })[0]);
+    await waitFor(() => expect(screen.getByLabelText("Output text")).toHaveValue("Most splendid greetings"));
+
+    await user.click(screen.getAllByRole("button", { name: /^translate$/i })[0]);
+    const share = await screen.findByRole("button", { name: /share on pinterest to reveal/i });
+    expect(screen.getByLabelText("Output text", { selector: "textarea" })).not.toHaveValue("Most splendid greetings");
+
+    await user.click(share);
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(String(openSpy.mock.calls[0][0])).toContain("utm_medium%3Duser_share");
+
+    // Back after 2 seconds: still locked.
+    vi.advanceTimersByTime(2_000);
+    window.dispatchEvent(new Event("focus"));
+    expect(await screen.findByText(/save the pin on pinterest/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /open pinterest again/i })).toBeInTheDocument();
+
+    // Gone for 20 seconds: revealed.
+    window.dispatchEvent(new Event("blur"));
+    vi.advanceTimersByTime(20_000);
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(screen.getByLabelText("Output text")).toHaveValue("Most splendid greetings"));
+    vi.useRealTimers();
+  });
 });

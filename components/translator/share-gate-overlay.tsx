@@ -1,0 +1,50 @@
+import { Loader2 } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { Button } from "@/components/ui/button";
+import type { ShareUnlockStatus } from "@/components/translator/use-share-unlock";
+
+const HINTS: Partial<Record<ShareUnlockStatus, string>> = {
+  waiting: "Finish sharing on Pinterest, then come back here.",
+  early: "That was quick. Save the pin on Pinterest, then come back to reveal it.",
+  retry: "That share expired. Tap share to try again.",
+};
+
+/** Sits over the blurred result until the visitor has shared it. Built for thumbs: one large button. */
+export function ShareGateOverlay({
+  status,
+  preparing,
+  icon,
+  onShare,
+}: {
+  status: ShareUnlockStatus;
+  preparing: boolean;
+  icon: ReactNode;
+  onShare: () => void;
+}) {
+  const checking = status === "checking";
+  const waiting = status === "waiting" || status === "early";
+  const hint = HINTS[status];
+  return (
+    <div
+      role="group"
+      aria-label="Share to reveal your result"
+      className="bg-brand-50/80 absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 rounded-[1.25rem] p-4 text-center backdrop-blur-[2px]"
+    >
+      <p className="font-display text-ink text-xl font-bold">Your twist is ready</p>
+      <p className="text-muted-ink max-w-xs text-sm">Share it on Pinterest to reveal it. It takes about ten seconds.</p>
+      <Button
+        type="button"
+        onClick={onShare}
+        disabled={preparing || checking}
+        className="min-h-12 w-full max-w-xs bg-[#E60023] text-base text-white hover:bg-[#cc001f] focus-visible:ring-[#E60023]/60 disabled:bg-[#E60023]/65 disabled:text-white"
+      >
+        {preparing || checking ? <Loader2 className="h-4 w-4 animate-spin" /> : icon}
+        {checking ? "Checking your share..." : preparing ? "Preparing your pin..." : waiting ? "Open Pinterest again" : "Share on Pinterest to reveal"}
+      </Button>
+      <p className="text-muted-ink min-h-5 max-w-xs text-xs" aria-live="polite">
+        {hint ?? ""}
+      </p>
+    </div>
+  );
+}

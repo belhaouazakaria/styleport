@@ -581,6 +581,55 @@ export function SettingsForm({
             Enable ad rendering globally
           </label>
 
+          <div className="space-y-3 rounded-xl border border-border p-3 md:col-span-2">
+            <label className="flex items-center gap-2 text-sm font-medium text-muted-ink">
+              <input
+                type="checkbox"
+                checked={form.shareUnlockEnabled}
+                onChange={(event) => setForm((current) => ({ ...current, shareUnlockEnabled: event.target.checked }))}
+              />
+              Ask visitors to share on Pinterest to reveal some results
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-sm">
+                <span className="font-medium text-muted-ink">Free results before each locked one</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={form.shareUnlockFreeResults}
+                  disabled={!form.shareUnlockEnabled}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      shareUnlockFreeResults: Math.max(1, Math.min(20, Math.round(Number(event.target.value)) || 2)),
+                    }))
+                  }
+                  className="h-11 w-full rounded-xl border border-border px-3"
+                />
+                <span className="text-xs text-muted-ink">2 means every 3rd result is locked.</span>
+              </label>
+              <label className="space-y-1 text-sm">
+                <span className="font-medium text-muted-ink">Hours without locks after a share</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={72}
+                  value={form.shareUnlockPassHours}
+                  disabled={!form.shareUnlockEnabled}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      shareUnlockPassHours: Math.max(0, Math.min(72, Math.round(Number(event.target.value)) || 0)),
+                    }))
+                  }
+                  className="h-11 w-full rounded-xl border border-border px-3"
+                />
+                <span className="text-xs text-muted-ink">0 locks again straight away.</span>
+              </label>
+            </div>
+          </div>
+
           <label className="space-y-1 text-sm md:col-span-2">
             <span className="font-medium text-muted-ink">AdSense Client ID (optional)</span>
             <input

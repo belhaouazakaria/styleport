@@ -1,0 +1,197 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { trackGrowthEvent } from "@/lib/analytics-events";
+import { isInAppBrowser } from "@/lib/in-app-browser";
+import { SHARE_MIN_AWAY_MS } from "@/lib/share-unlock/constants";
+import {
+  EMPTY_GATE,
+  GATE_STORAGE_KEY,
+  isLocked,
+  parseGate,
+  registerResult,
+  unlockResult,
+  type GateConfig,
+  type GateState,
+} from "@/lib/share-unlock/gate";
+import { useLocalStorage } from "@/hooks/use-local-storage";
+
+export type ShareUnlockStatus = "idle" | "waiting" | "checking" | "early" | "retry";
+
+/** Ignore blips (tapping an ad frame, a notification) that are not a real trip to Pinterest. */
+const MIN_REAL_TRIP_MS = 1_500;
+
+function readGate(): GateState {
+  try {
+    // useLocalStorage stores the JSON text as a JSON string, so unwrap it first.
+    const stored = window.localStorage.getItem(GATE_STORAGE_KEY);
+    return parseGate(stored ? (JSON.parse(stored) as string) : "");
+  } catch {
+    return EMPTY_GATE;
+  }
+}
+
+async function postJson(url: string, body: unknown) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json() as Promise<{ ok?: boolean; data?: Record<string, unknown> } & Record<string, unknown>>;
+}
+
+/**
+ * "Share on Pinterest to reveal" gate. A share counts only when the visitor
+ * leaves the page for a few seconds after tapping share and then comes back,
+ * and the server confirms the same minimum time, once per share. Pinterest
+ * gives no completion callback, so this filters taps that bounce straight back
+ * but cannot prove a pin was saved.
+ */
+export function useShareUnlock(options: {
+  config: GateConfig;
+  translatorSlug: string;
+  outputText: string;
+  onUnlocked?: () => void;
+}) {
+  const { config, translatorSlug, outputText, onUnlocked } = options;
+  const [raw, setRaw] = useLocalStorage<string>(GATE_STORAGE_KEY, "");
+  const gate = useMemo(() => (raw ? parseGate(raw) : EMPTY_GATE), [raw]);
+  const [status, setStatus] = useState<ShareUnlockStatus>("idle");
+  const tokenRef = useRef<Promise<string | null> | null>(null);
+  const awayStartRef = useRef<number | null>(null);
+  const resolvedOnMountRef = useRef(false);
+  const onUnlockedRef = useRef(onUnlocked);
+  useEffect(() => {
+    onUnlockedRef.current = onUnlocked;
+  }, [onUnlocked]);
+
+  const commit = useCallback(
+    (next: GateState) => {
+      setRaw(JSON.stringify(next));
+    },
+    [setRaw],
+  );
+
+  const locked = isLocked(gate, config, outputText);
+
+  /** Counts a fresh result; returns true when it has been locked. */
+  const registerFreshResult = useCallback(
+    (output: string) => {
+      if (isInAppBrowser()) return false;
+      const next = registerResult(readGate(), config, output, Date.now());
+      commit(next);
+      setStatus("idle");
+      if (next.lockedOutput !== null) {
+        trackGrowthEvent("share_gate_shown", { translator_slug: translatorSlug });
+        return true;
+      }
+      return false;
+    },
+    [commit, config, translatorSlug],
+  );
+
+  const unlock = useCallback(() => {
+    commit(unlockResult(readGate(), config, Date.now()));
+    setStatus("idle");
+    awayStartRef.current = null;
+    tokenRef.current = null;
+    trackGrowthEvent("share_gate_unlocked", { translator_slug: translatorSlug });
+    onUnlockedRef.current?.();
+  }, [commit, config, translatorSlug]);
+
+  const confirm = useCallback(
+    async (awayMs: number) => {
+      setStatus("checking");
+      const token = (await tokenRef.current?.catch(() => null)) ?? readGate().pending?.token ?? null;
+      if (!token) {
+        // The share could not be recorded (offline, server down): do not punish the visitor.
+        unlock();
+        return;
+      }
+      try {
+        const payload = await postJson("/api/share-unlock/confirm", { token, awaySeconds: Math.round(awayMs / 1000) });
+        const data = (payload.data ?? payload) as { outcome?: string; unlocked?: boolean };
+        if (data.unlocked) {
+          unlock();
+        } else if (data.outcome === "TOO_EARLY") {
+          setStatus("early");
+        } else {
+          setStatus("retry");
+        }
+      } catch {
+        unlock();
+      }
+    },
+    [unlock],
+  );
+
+  const waiting = status === "waiting" || status === "early";
+
+  useEffect(() => {
+    if (!waiting) return;
+    const leave = () => {
+      if (awayStartRef.current === null) awayStartRef.current = Date.now();
+    };
+    const back = () => {
+      const started = awayStartRef.current;
+      if (started === null) return;
+      if (document.visibilityState === "hidden") return;
+      awayStartRef.current = null;
+      const away = Date.now() - started;
+      if (away >= SHARE_MIN_AWAY_MS) {
+        void confirm(away);
+      } else if (away >= MIN_REAL_TRIP_MS) {
+        setStatus("early");
+      }
+    };
+    const onVisibility = () => (document.visibilityState === "hidden" ? leave() : back());
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("blur", leave);
+    window.addEventListener("focus", back);
+    window.addEventListener("pageshow", back);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("blur", leave);
+      window.removeEventListener("focus", back);
+      window.removeEventListener("pageshow", back);
+    };
+  }, [waiting, confirm]);
+
+  // The browser may have discarded the page while the visitor was on Pinterest
+  // (or the share opened in this tab): finish what was started once it reloads.
+  useEffect(() => {
+    if (resolvedOnMountRef.current) return;
+    resolvedOnMountRef.current = true;
+    const state = readGate();
+    if (!state.pending || state.lockedOutput === null) return;
+    const age = Date.now() - state.pending.startedAt;
+    if (age >= SHARE_MIN_AWAY_MS) {
+      queueMicrotask(() => void confirm(age));
+    }
+  }, [confirm]);
+
+  /** Call from the tap handler: `open` must open Pinterest synchronously. */
+  const beginShare = useCallback(
+    (open: () => void, channel: "pin" | "sheet" = "pin") => {
+      open();
+      awayStartRef.current = Date.now();
+      setStatus("waiting");
+      trackGrowthEvent("share_gate_started", { translator_slug: translatorSlug });
+      commit({ ...readGate(), pending: { token: null, startedAt: Date.now() } });
+      tokenRef.current = postJson("/api/share-unlock/start", { translatorSlug, channel })
+        .then((payload) => {
+          const data = (payload.data ?? payload) as { token?: string };
+          const token = typeof data.token === "string" ? data.token : null;
+          if (token) commit({ ...readGate(), pending: { token, startedAt: readGate().pending?.startedAt ?? Date.now() } });
+          return token;
+        })
+        .catch(() => null);
+    },
+    [commit, translatorSlug],
+  );
+
+  return { locked, status, registerFreshResult, beginShare };
+}

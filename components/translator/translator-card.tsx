@@ -29,6 +29,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { ModeSelector } from "@/components/translator/mode-selector";
 import { InstallCard } from "@/components/pwa/install-card";
 import { PushCard } from "@/components/pwa/push-card";
+import { ShareGateOverlay } from "@/components/translator/share-gate-overlay";
+import { useShareUnlock } from "@/components/translator/use-share-unlock";
+import type { GateConfig } from "@/lib/share-unlock/gate";
 import { NextStyles, type NextStyleOption } from "@/components/translator/next-styles";
 import { takeCarryText } from "@/lib/carry-text";
 import { recordTranslation } from "@/lib/engagement";
@@ -442,7 +445,11 @@ interface TranslatorCardProps {
   nextStyles?: NextStyleOption[];
   /** Ad rendered straight after the result, ahead of More styles and the install guide. */
   adSlot?: ReactNode;
+  /** Share-to-reveal settings; omitted or disabled means results are never locked. */
+  shareGate?: GateConfig;
 }
+
+const SHARE_GATE_OFF: GateConfig = { enabled: false, freeResults: 2, passHours: 4 };
 
 function PinterestIcon({ className }: { className?: string }) {
   return (
@@ -464,6 +471,7 @@ export function TranslatorCard({
   attributionEnabled = false,
   nextStyles = [],
   adSlot = null,
+  shareGate = SHARE_GATE_OFF,
 }: TranslatorCardProps) {
   const initialMode = translator.modes[0]?.key || "";
   const storagePrefix = useMemo(
@@ -526,6 +534,22 @@ export function TranslatorCard({
 
   useAutoResizeTextarea(inputRef, inputText);
   useAutoResizeTextarea(outputRef, outputText);
+
+  const {
+    locked: resultLocked,
+    status: shareGateStatus,
+    registerFreshResult,
+    beginShare,
+  } = useShareUnlock({
+    config: shareGate,
+    translatorSlug: translator.slug,
+    outputText,
+    onUnlocked: () =>
+      toast({
+        title: "Unlocked",
+        description: "Thanks for sharing. Enjoy your twist.",
+      }),
+  });
 
   useEffect(() => {
     if (!translator.modes.some((mode) => mode.key === modeKey) && initialMode) {
@@ -752,6 +776,14 @@ export function TranslatorCard({
         inputLength: sourceText.length,
       });
       recordTranslation();
+      if (registerFreshResult(payload.result)) {
+        // Prepare the pin image now so the share tap can open Pinterest at once.
+        void prepareResultPin({
+          sourceText,
+          translatedText: payload.result,
+          announceFailure: false,
+        });
+      }
     } catch {
       setError("We couldn't refine that text just now.");
     } finally {
@@ -878,6 +910,28 @@ export function TranslatorCard({
     intentUrl.searchParams.set("description", description);
 
     openExternal(intentUrl.toString());
+  }
+
+  function handleGateShare() {
+    const pageUrl = new URL(shareUrl || window.location.href, window.location.href);
+    pageUrl.searchParams.set("utm_source", "pinterest");
+    pageUrl.searchParams.set("utm_medium", "user_share");
+    pageUrl.searchParams.set("utm_campaign", "share_unlock");
+    const mediaUrl =
+      resultPinMediaUrl ||
+      pinImageUrl ||
+      `${window.location.origin}/translators/${translator.slug}/pin-image`;
+    const intentUrl = new URL("https://www.pinterest.com/pin/create/button/");
+    intentUrl.searchParams.set("url", pageUrl.toString());
+    intentUrl.searchParams.set("media", mediaUrl);
+    intentUrl.searchParams.set(
+      "description",
+      truncateShareText(
+        `${translator.name}: ${outputText}`,
+        RESULT_PIN_DESCRIPTION_MAX,
+      ),
+    );
+    beginShare(() => openExternal(intentUrl.toString()));
   }
 
   function openPinterestIntent(mediaUrl: string, translatedText: string) {
@@ -1212,6 +1266,7 @@ export function TranslatorCard({
                   variant="ghost"
                   size="sm"
                   onClick={() => void handleCopy(outputText, "Output")}
+                  disabled={resultLocked}
                 >
                   <Copy className="h-4 w-4" />
                   Copy
@@ -1222,7 +1277,9 @@ export function TranslatorCard({
                   size="sm"
                   onClick={handleSpeakOutput}
                   disabled={
-                    !speechSupported || (!outputText.trim() && !isSpeaking)
+                    resultLocked ||
+                    !speechSupported ||
+                    (!outputText.trim() && !isSpeaking)
                   }
                 >
                   {isSpeaking ? (
@@ -1235,15 +1292,27 @@ export function TranslatorCard({
               </div>
             </div>
             <div className="flex flex-1 flex-col">
-              <Textarea
-                ref={outputRef}
-                value={outputText}
-                onChange={() => undefined}
-                readOnly
-                aria-label="Output text"
-                placeholder={`Your ${activeOutputLabel.toLowerCase()} text appears here...`}
-                className="translator-textarea border-brand-200 flex-1 bg-white/70 md:flex-none"
-              />
+              <div className="relative flex flex-1 flex-col">
+                <Textarea
+                  ref={outputRef}
+                  value={resultLocked ? outputText.replace(/\S/g, "x") : outputText}
+                  onChange={() => undefined}
+                  readOnly
+                  aria-label="Output text"
+                  aria-hidden={resultLocked || undefined}
+                  tabIndex={resultLocked ? -1 : undefined}
+                  placeholder={`Your ${activeOutputLabel.toLowerCase()} text appears here...`}
+                  className={`translator-textarea border-brand-200 flex-1 bg-white/70 md:flex-none ${resultLocked ? "pointer-events-none min-h-[260px] blur-[7px] select-none" : ""}`}
+                />
+                {resultLocked ? (
+                  <ShareGateOverlay
+                    status={shareGateStatus}
+                    preparing={isPreparingResultPin}
+                    icon={<PinterestIcon className="h-4 w-4" />}
+                    onShare={handleGateShare}
+                  />
+                ) : null}
+              </div>
 
               <div className="mt-3 min-h-8">
                 {!outputText.trim() && !isLoading ? (
@@ -1258,7 +1327,7 @@ export function TranslatorCard({
                 ) : null}
               </div>
 
-              {outputText.trim() ? (
+              {outputText.trim() && !resultLocked ? (
                 <div className="border-brand-200 mt-3 space-y-3 border-t pt-4 md:hidden">
                   <div className="grid grid-cols-2 gap-2">
                     <Button
