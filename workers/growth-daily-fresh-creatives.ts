@@ -139,9 +139,14 @@ async function buildBatch(day: string, now = new Date()) {
   const desiredNative = rotation.original;
   const newTargets = qualified.filter(target => newTodayIds.has(target.id));
   const existingTargets = qualified.filter(target => !newTodayIds.has(target.id));
+  const newSelected = newTargets.slice(0, policy?.newTranslatorPins ?? 1);
+  // A new Translator is created unpublished, so it cannot be pinned until it
+  // is approved. When the "new" slot has no published candidate, fill it with
+  // another existing Translator so the day's native target is still met.
+  const existingSlots = Math.max(policy?.existingTranslatorPins ?? 2, desiredNative - newSelected.length);
   const selected = [
-    ...newTargets.slice(0, policy?.newTranslatorPins ?? 1),
-    ...existingTargets.slice(0, policy?.existingTranslatorPins ?? 2),
+    ...newSelected,
+    ...existingTargets.slice(0, existingSlots),
   ].slice(0, Math.min(desiredNative, planned.additional));
   return { planned, targets: selected, accountId: rotation.accountId,
     targetNativePins: desiredNative, targetSourcePins: rotation.source };

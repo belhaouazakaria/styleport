@@ -59,7 +59,7 @@ function run() {
   // No provider credentials in argv, stdout, child stderr or persistent PM2.
   const child = spawnSync(NODE,
     ["node_modules/tsx/dist/cli.mjs", "workers/growth-autonomous-content.ts"], {
-      cwd: APP, encoding: "utf8", timeout: 900_000, maxBuffer: 4096,
+      cwd: APP, encoding: "utf8", timeout: 900_000, maxBuffer: 1024 * 1024,
       env: {
         NODE_ENV: "production", HOME: "/home/saytwist",
         PATH: NODEDIR + ":/usr/local/bin:/usr/bin:/bin",
@@ -79,7 +79,8 @@ function run() {
         GROWTH_ATTRIBUTION_COLLECTION_ENABLED: "false",
       },
     });
-  const lines = (child.stdout || "").trim().split("\n");
+  // Ignore library noise on stdout; only the worker's own report lines count.
+  const lines = (child.stdout || "").trim().split("\n").filter(line => line.startsWith("GROWTH_AUTONOMOUS_"));
   if (child.error || child.status !== 0 || lines.length !== 6 ||
       lines[0] !== "GROWTH_AUTONOMOUS_CONTENT=PASSED" ||
       !/^GROWTH_AUTONOMOUS_DECISIONS=[0-2]$/.test(lines[1] || "") ||
@@ -89,7 +90,12 @@ function run() {
       lines[5] !== "GROWTH_AUTONOMOUS_PUBLICATIONS=0") {
     const reported = (child.stderr || "").trim().split("\n").pop() || "";
     const match = /^GROWTH_AUTONOMOUS_CONTENT=BLOCKED:([A-Za-z0-9_]{1,60})$/.exec(reported);
-    throw Error("CONTENT_CYCLE_FAILED" + (match ? "_" + match[1] : ""));
+    // Fixed, non-secret diagnostics so an alert says why: child error code,
+    // exit status and how many report lines were seen.
+    const errorCode = child.error && /^[A-Z0-9_]{1,20}$/.test(String(child.error.code)) ? "_" + child.error.code : "";
+    const diag = match ? "_" + match[1]
+      : errorCode + "_EXIT" + String(child.status === null ? "NONE" : child.status) + "_LINES" + lines.length;
+    throw Error("CONTENT_CYCLE_FAILED" + diag);
   }
   process.stdout.write(lines.join("\n") + "\n");
 }

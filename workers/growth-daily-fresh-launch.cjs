@@ -86,7 +86,7 @@ function run() {
     "node_modules/tsx/dist/cli.mjs",
     "workers/growth-daily-fresh-creatives.ts",
   ], {
-    cwd: APP, encoding: "utf8", timeout: 1_080_000, maxBuffer: 4096,
+    cwd: APP, encoding: "utf8", timeout: 1_080_000, maxBuffer: 1024 * 1024,
     env: {
       NODE_ENV: "production", HOME: "/home/saytwist",
       PATH: NODEDIR + ":/usr/local/bin:/usr/bin:/bin",
@@ -118,7 +118,8 @@ function run() {
       GROWTH_ROLLOUT_MODE: "OFF",
     },
   });
-  const lines = (child.stdout || "").trim().split("\n");
+  // Ignore library noise on stdout; only the worker's own report lines count.
+  const lines = (child.stdout || "").trim().split("\n").filter(line => line.startsWith("GROWTH_DAILY_FRESH"));
   if (child.error || child.status !== 0 ||
       lines.length !== 10 || !ALLOWED.has(lines[0]) ||
       !/^GROWTH_DAILY_FRESH_CREATED=[0-5]$/.test(lines[1]) ||
@@ -134,15 +135,20 @@ function run() {
         lines[1] !== "GROWTH_DAILY_FRESH_CREATED=0") ||
       (lines[0] === "GROWTH_DAILY_FRESH=PASSED" &&
         lines[1] === "GROWTH_DAILY_FRESH_CREATED=0")) {
-    throw Error("FRESH_CHILD_BLOCKED");
+    // Fixed, non-secret diagnostics so an alert says why.
+    const errorCode = child.error && /^[A-Z0-9_]{1,20}$/.test(String(child.error.code)) ? "_" + child.error.code : "";
+    const gap = lines[6] === "GROWTH_DAILY_FRESH_QUOTA=GAP_REQUIRES_REVIEW" ? "_GAP" : "";
+    throw Error("FRESH_CHILD_BLOCKED" + errorCode + "_EXIT" + String(child.status === null ? "NONE" : child.status) +
+      "_LINES" + lines.length + gap);
   }
   process.stdout.write(lines.join("\n") + "\n");
 }
 
 if (require.main === module) {
   try { run(); }
-  catch {
-    process.stderr.write("GROWTH_DAILY_FRESH_LAUNCH=BLOCKED\n");
+  catch (error) {
+    const code = error instanceof Error && /^[A-Z][A-Za-z0-9_]{2,100}$/.test(error.message) ? error.message : "";
+    process.stderr.write("GROWTH_DAILY_FRESH_LAUNCH=BLOCKED" + (code ? ":" + code : "") + "\n");
     process.exitCode = 1;
   }
 }
