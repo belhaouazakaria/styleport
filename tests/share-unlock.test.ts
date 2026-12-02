@@ -39,17 +39,20 @@ describe("share gate frequency", () => {
 });
 
 const prismaMock = vi.hoisted(() => ({
-  shareUnlock: { create: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
+  appSetting: { create: vi.fn(), findUnique: vi.fn() },
+  $executeRaw: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
 
 describe("confirmShare", () => {
-  const startedAt = new Date("2026-12-02T12:00:00Z");
-  const at = (seconds: number) => new Date(startedAt.getTime() + seconds * 1000);
+  const startedAtMs = Date.parse("2026-12-02T12:00:00Z");
+  const token = `${startedAtMs}.abcdefghijklmnopqrstuv`;
+  const at = (seconds: number) => new Date(startedAtMs + seconds * 1000);
+  const row = (extra: Record<string, unknown> = {}) => ({ value: { slug: "a", channel: "pin", ipHash: "h", startedAtMs, ...extra } });
 
   beforeEach(() => {
-    prismaMock.shareUnlock.findUnique.mockReset();
-    prismaMock.shareUnlock.updateMany.mockReset().mockResolvedValue({ count: 1 });
+    prismaMock.appSetting.findUnique.mockReset();
+    prismaMock.$executeRaw.mockReset().mockResolvedValue(1);
   });
 
   async function confirm(nonce: string, awaySeconds: number, now: Date) {
@@ -58,29 +61,30 @@ describe("confirmShare", () => {
   }
 
   it("rejects an instant return even if the client claims it was away", async () => {
-    prismaMock.shareUnlock.findUnique.mockResolvedValue({ id: "1", startedAt, confirmedAt: null });
-    expect(await confirm("n", 60, at(3))).toBe("TOO_EARLY");
-    expect(prismaMock.shareUnlock.updateMany).not.toHaveBeenCalled();
+    prismaMock.appSetting.findUnique.mockResolvedValue(row());
+    expect(await confirm(token, 60, at(3))).toBe("TOO_EARLY");
+    expect(prismaMock.$executeRaw).not.toHaveBeenCalled();
   });
 
   it("rejects a client-reported short absence", async () => {
-    prismaMock.shareUnlock.findUnique.mockResolvedValue({ id: "1", startedAt, confirmedAt: null });
-    expect(await confirm("n", 2, at(40))).toBe("TOO_EARLY");
+    prismaMock.appSetting.findUnique.mockResolvedValue(row());
+    expect(await confirm(token, 2, at(40))).toBe("TOO_EARLY");
   });
 
   it("confirms after enough time and only once", async () => {
-    prismaMock.shareUnlock.findUnique.mockResolvedValue({ id: "1", startedAt, confirmedAt: null });
-    expect(await confirm("n", 20, at(25))).toBe("CONFIRMED");
-    prismaMock.shareUnlock.updateMany.mockResolvedValue({ count: 0 });
-    expect(await confirm("n", 20, at(26))).toBe("ALREADY");
-    prismaMock.shareUnlock.findUnique.mockResolvedValue({ id: "1", startedAt, confirmedAt: at(25) });
-    expect(await confirm("n", 20, at(30))).toBe("ALREADY");
+    prismaMock.appSetting.findUnique.mockResolvedValue(row());
+    expect(await confirm(token, 20, at(25))).toBe("CONFIRMED");
+    prismaMock.$executeRaw.mockResolvedValue(0);
+    expect(await confirm(token, 20, at(26))).toBe("ALREADY");
+    prismaMock.appSetting.findUnique.mockResolvedValue(row({ confirmedAtMs: startedAtMs + 25_000 }));
+    expect(await confirm(token, 20, at(30))).toBe("ALREADY");
   });
 
-  it("expires stale shares and ignores unknown tokens", async () => {
-    prismaMock.shareUnlock.findUnique.mockResolvedValue({ id: "1", startedAt, confirmedAt: null });
-    expect(await confirm("n", 20, at(31 * 60))).toBe("EXPIRED");
-    prismaMock.shareUnlock.findUnique.mockResolvedValue(null);
-    expect(await confirm("x", 20, at(30))).toBe("UNKNOWN");
+  it("expires stale shares and ignores unknown or malformed tokens", async () => {
+    prismaMock.appSetting.findUnique.mockResolvedValue(row());
+    expect(await confirm(token, 20, at(31 * 60))).toBe("EXPIRED");
+    prismaMock.appSetting.findUnique.mockResolvedValue(null);
+    expect(await confirm(token, 20, at(30))).toBe("UNKNOWN");
+    expect(await confirm("not-a-token", 20, at(30))).toBe("UNKNOWN");
   });
 });

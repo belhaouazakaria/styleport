@@ -1,17 +1,49 @@
 import { randomBytes } from "node:crypto";
 
+import type { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
 
 import { SHARE_MAX_PENDING_MS, SHARE_MIN_AWAY_MS, type ShareChannel } from "./constants";
 
+/**
+ * Share attempts live in the existing key/value settings table (one row per
+ * attempt) so no schema change is needed. The key starts with the start time in
+ * milliseconds, which makes time-window counts a plain key range.
+ */
+export const SHARE_KEY_PREFIX = "share-unlock:";
+
 export type ConfirmOutcome = "CONFIRMED" | "TOO_EARLY" | "EXPIRED" | "ALREADY" | "UNKNOWN";
 
-export async function startShare(input: { translatorSlug: string; channel: ShareChannel; ipHash: string }) {
+interface ShareValue {
+  slug: string;
+  channel: string;
+  ipHash: string;
+  startedAtMs: number;
+  confirmedAtMs?: number;
+  awaySeconds?: number;
+}
+
+const pad = (ms: number) => String(Math.max(0, Math.floor(ms))).padStart(13, "0");
+const keyFor = (token: string) => {
+  const [ms, nonce] = token.split(".");
+  return `${SHARE_KEY_PREFIX}${pad(Number(ms))}:${nonce}`;
+};
+
+export async function startShare(input: { translatorSlug: string; channel: ShareChannel; ipHash: string; now?: Date }) {
+  const startedAtMs = (input.now ?? new Date()).getTime();
   const nonce = randomBytes(18).toString("base64url");
-  await prisma.shareUnlock.create({
-    data: { nonce, translatorSlug: input.translatorSlug, channel: input.channel, ipHash: input.ipHash },
-  });
-  return nonce;
+  const token = `${startedAtMs}.${nonce}`;
+  const value: ShareValue = { slug: input.translatorSlug, channel: input.channel, ipHash: input.ipHash, startedAtMs };
+  await prisma.appSetting.create({ data: { key: keyFor(token), value: value as unknown as Prisma.InputJsonObject } });
+  if (Math.random() < 0.02) await pruneStaleStarts(startedAtMs).catch(() => undefined);
+  return token;
+}
+
+/** Unconfirmed attempts older than a week carry no information; drop them. */
+async function pruneStaleStarts(nowMs: number) {
+  const cutoff = `${SHARE_KEY_PREFIX}${pad(nowMs - 7 * 86_400_000)}`;
+  await prisma.$executeRaw`DELETE FROM "AppSetting" WHERE key LIKE ${SHARE_KEY_PREFIX + "%"} AND key < ${cutoff} AND NOT (value ? 'confirmedAtMs')`;
 }
 
 /**
@@ -21,43 +53,57 @@ export async function startShare(input: { translatorSlug: string; channel: Share
  */
 export async function confirmShare(input: { nonce: string; awaySeconds: number; now?: Date }): Promise<ConfirmOutcome> {
   const now = input.now ?? new Date();
-  const row = await prisma.shareUnlock.findUnique({ where: { nonce: input.nonce } });
-  if (!row) return "UNKNOWN";
-  if (row.confirmedAt) return "ALREADY";
-  const elapsed = now.getTime() - row.startedAt.getTime();
+  if (!/^\d{10,14}\.[A-Za-z0-9_-]{16,40}$/.test(input.nonce)) return "UNKNOWN";
+  const key = keyFor(input.nonce);
+  const row = await prisma.appSetting.findUnique({ where: { key } });
+  const value = row?.value as ShareValue | null | undefined;
+  if (!row || !value || typeof value.startedAtMs !== "number") return "UNKNOWN";
+  if (typeof value.confirmedAtMs === "number") return "ALREADY";
+  const elapsed = now.getTime() - value.startedAtMs;
   if (elapsed > SHARE_MAX_PENDING_MS) return "EXPIRED";
   if (elapsed < SHARE_MIN_AWAY_MS || input.awaySeconds * 1000 < SHARE_MIN_AWAY_MS) return "TOO_EARLY";
-  const claimed = await prisma.shareUnlock.updateMany({
-    where: { id: row.id, confirmedAt: null },
-    data: { confirmedAt: now, awaySeconds: Math.min(Math.max(Math.round(input.awaySeconds), 0), 1800) },
-  });
-  return claimed.count === 1 ? "CONFIRMED" : "ALREADY";
+  const away = Math.min(Math.max(Math.round(input.awaySeconds), 0), 1800);
+  // Single atomic claim: only the first request flips the row.
+  const claimed = await prisma.$executeRaw`UPDATE "AppSetting" SET value = value || ${JSON.stringify({ confirmedAtMs: now.getTime(), awaySeconds: away })}::jsonb, "updatedAt" = now() WHERE key = ${key} AND NOT (value ? 'confirmedAtMs')`;
+  return claimed === 1 ? "CONFIRMED" : "ALREADY";
 }
 
 export async function getShareUnlockStats(now = new Date()) {
-  const since = (ms: number) => new Date(now.getTime() - ms);
-  const windows = { day: since(86_400_000), week: since(7 * 86_400_000), month: since(30 * 86_400_000) };
-  const [startedDay, startedWeek, startedMonth, confirmedDay, confirmedWeek, confirmedMonth, confirmedAll, top] = await Promise.all([
-    prisma.shareUnlock.count({ where: { startedAt: { gte: windows.day } } }),
-    prisma.shareUnlock.count({ where: { startedAt: { gte: windows.week } } }),
-    prisma.shareUnlock.count({ where: { startedAt: { gte: windows.month } } }),
-    prisma.shareUnlock.count({ where: { confirmedAt: { gte: windows.day } } }),
-    prisma.shareUnlock.count({ where: { confirmedAt: { gte: windows.week } } }),
-    prisma.shareUnlock.count({ where: { confirmedAt: { gte: windows.month } } }),
-    prisma.shareUnlock.count({ where: { confirmedAt: { not: null } } }),
-    prisma.shareUnlock.groupBy({
-      by: ["translatorSlug"],
-      where: { confirmedAt: { gte: windows.month } },
-      _count: { _all: true },
-      orderBy: { _count: { translatorSlug: "desc" } },
-      take: 5,
+  const nowMs = now.getTime();
+  const startedSince = (ms: number) =>
+    prisma.appSetting.count({ where: { key: { gte: `${SHARE_KEY_PREFIX}${pad(nowMs - ms)}`, lt: `${SHARE_KEY_PREFIX}~` } } });
+  const confirmedSince = (ms: number) =>
+    prisma.appSetting.count({
+      where: { key: { startsWith: SHARE_KEY_PREFIX }, value: { path: ["confirmedAtMs"], gte: nowMs - ms } },
+    });
+  const DAY = 86_400_000;
+  const [startedDay, startedWeek, startedMonth, confirmedDay, confirmedWeek, confirmedMonth, confirmedAll, recent] = await Promise.all([
+    startedSince(DAY),
+    startedSince(7 * DAY),
+    startedSince(30 * DAY),
+    confirmedSince(DAY),
+    confirmedSince(7 * DAY),
+    confirmedSince(30 * DAY),
+    prisma.appSetting.count({ where: { key: { startsWith: SHARE_KEY_PREFIX }, value: { path: ["confirmedAtMs"], gte: 0 } } }),
+    prisma.appSetting.findMany({
+      where: { key: { startsWith: SHARE_KEY_PREFIX }, value: { path: ["confirmedAtMs"], gte: nowMs - 30 * DAY } },
+      select: { value: true },
+      take: 5000,
     }),
   ]);
+  const bySlug = new Map<string, number>();
+  for (const row of recent) {
+    const slug = (row.value as unknown as ShareValue).slug;
+    if (slug) bySlug.set(slug, (bySlug.get(slug) ?? 0) + 1);
+  }
   return {
     day: { started: startedDay, confirmed: confirmedDay },
     week: { started: startedWeek, confirmed: confirmedWeek },
     month: { started: startedMonth, confirmed: confirmedMonth },
     confirmedAll,
-    topTranslators: top.map((row) => ({ slug: row.translatorSlug, shares: row._count._all })),
+    topTranslators: [...bySlug.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([slug, shares]) => ({ slug, shares })),
   };
 }
