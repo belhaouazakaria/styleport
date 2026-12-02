@@ -917,6 +917,26 @@ export function TranslatorCard({
     pageUrl.searchParams.set("utm_source", "pinterest");
     pageUrl.searchParams.set("utm_medium", "user_share");
     pageUrl.searchParams.set("utm_campaign", "share_unlock");
+    // Phones: Pinterest's own pin-creation link only opens the app's home screen,
+    // so use the share sheet, which hands the page to the Pinterest app properly.
+    if (
+      typeof navigator.share === "function" &&
+      window.matchMedia?.("(pointer: coarse)").matches
+    ) {
+      beginShare(
+        () =>
+          shareLink({
+            title: translator.name,
+            text: truncateShareText(
+              `${translator.name}: ${outputText}`,
+              RESULT_PIN_DESCRIPTION_MAX,
+            ),
+            url: pageUrl.toString(),
+          }),
+        "sheet",
+      );
+      return;
+    }
     const mediaUrl =
       resultPinMediaUrl ||
       pinImageUrl ||

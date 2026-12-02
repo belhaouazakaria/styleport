@@ -173,10 +173,34 @@ export function useShareUnlock(options: {
     }
   }, [confirm]);
 
-  /** Call from the tap handler: `open` must open Pinterest synchronously. */
+  const cancelShare = useCallback(() => {
+    commit({ ...readGate(), pending: null });
+    awayStartRef.current = null;
+    tokenRef.current = null;
+    setStatus("idle");
+  }, [commit]);
+
+  /**
+   * Call from the tap handler: `open` must open Pinterest (or the share sheet)
+   * synchronously. A share sheet reports back: cancelling leaves the result
+   * locked, completing it counts as the visitor having gone to Pinterest.
+   */
   const beginShare = useCallback(
-    (open: () => void, channel: "pin" | "sheet" = "pin") => {
-      open();
+    (open: () => void | Promise<string>, channel: "pin" | "sheet" = "pin") => {
+      const opened = open();
+      const startedAt = Date.now();
+      if (opened && typeof opened.then === "function") {
+        void opened.then((outcome) => {
+          if (outcome === "cancelled" || outcome === "failed") {
+            cancelShare();
+          } else if (outcome === "shared") {
+            const wait = Math.max(0, SHARE_MIN_AWAY_MS - (Date.now() - startedAt)) + 300;
+            window.setTimeout(() => {
+              if (readGate().pending) void confirm(Date.now() - startedAt);
+            }, wait);
+          }
+        });
+      }
       awayStartRef.current = Date.now();
       setStatus("waiting");
       trackGrowthEvent("share_gate_started", { translator_slug: translatorSlug });
@@ -190,7 +214,7 @@ export function useShareUnlock(options: {
         })
         .catch(() => null);
     },
-    [commit, translatorSlug],
+    [cancelShare, commit, confirm, translatorSlug],
   );
 
   return { locked, status, registerFreshResult, beginShare };
