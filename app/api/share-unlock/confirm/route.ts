@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   if (body === undefined) return apiError(400, "BAD_REQUEST", "Invalid JSON payload.");
   const token = typeof body?.token === "string" ? body.token : "";
   const away = typeof body?.awaySeconds === "number" && Number.isFinite(body.awaySeconds) ? body.awaySeconds : -1;
-  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token) || away < 0) {
+  if (!/^\d{10,14}\.[A-Za-z0-9_-]{16,40}$/.test(token) || away < 0) {
     return apiError(400, "VALIDATION_ERROR", "Invalid share confirmation.");
   }
   try {
