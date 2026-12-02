@@ -25,7 +25,7 @@ import {
   TRANSLATOR_DEDUPE_VERSION,
   TRANSLATOR_QUALITY_VERSION,
 } from "@/lib/growth/translator/constants";
-import { classifyTranslatorDuplicate } from "@/lib/growth/translator/dedupe";
+import { classifyTranslatorDuplicate, findConceptOverlap } from "@/lib/growth/translator/dedupe";
 import {
   OpenAITranslatorGenerationProvider,
   aggregateGenerationMetadata,
@@ -345,6 +345,9 @@ async function loadGenerationRequest(decisionId: string): Promise<{ decision: Aw
     take: MAX_RELATED_TRANSLATORS,
   });
   const current = decision.translatorId ? await readTranslatorSnapshot(decision.translatorId) : null;
+  const existingNames = decision.type === GrowthDecisionType.CREATE_TRANSLATOR
+    ? (await prisma.translator.findMany({ select: { name: true }, orderBy: { name: "asc" }, take: 600 })).map((item) => item.name)
+    : [];
   return {
     decision,
     current,
@@ -360,6 +363,7 @@ async function loadGenerationRequest(decisionId: string): Promise<{ decision: Aw
         ? evidence.intendedNeed.trim().slice(0, 1000)
         : `Produce a distinct, useful Translator grounded in the supplied cluster and representative evidence. ${decision.type === GrowthDecisionType.IMPROVE_TRANSLATOR ? "Improve the mapped Translator without changing its identity or operational fields." : "Do not create a generic category clone."}`,
       categoryOptions: categories,
+      existingNames,
       relatedTranslators: related.map((item) => ({ name: item.name, slug: item.slug, categories: item.categories.map((entry) => entry.category.slug) })),
       representativePins: Array.isArray(evidence.representativePins) ? (evidence.representativePins as TranslatorGenerationRequest["representativePins"]).slice(0, 12) : [],
       currentTranslator: current ? snapshotToDraft(current.snapshot) : null,
@@ -552,7 +556,21 @@ async function executeTranslatorDecisionAttempt(
       { name: input.name, slug: input.slug, promptPurpose: input.promptInstructions, sourceLabel: input.sourceLabel, targetLabel: input.targetLabel, categorySlugs: [category.category.slug], archivedAt: null },
       candidates.map((item) => ({ id: item.id, name: item.name, slug: item.slug, promptPurpose: item.promptInstructions, sourceLabel: item.sourceLabel, targetLabel: item.targetLabel, archivedAt: item.archivedAt, categorySlugs: item.categories.map((entry) => entry.category.slug) })),
     );
-    if (["EXACT_DUPLICATE", "NEAR_DUPLICATE"].includes(duplicate.classification)) {
+    // The daily top-performer translator must be genuinely new: never turn it
+    // into an edit of a live Translator, and reject a renamed copy of a concept.
+    if (prepared.decision.idempotencyKey.startsWith("performance-idea-translator:")) {
+      const overlap = ["EXACT_DUPLICATE", "NEAR_DUPLICATE"].includes(duplicate.classification)
+        ? duplicate.match?.name ?? input.name
+        : findConceptOverlap(input.name, candidates.map((item) => item.name));
+      if (overlap) {
+        await prisma.growthDecision.update({ where: { id: decisionId }, data: { evidence: {
+          ...(prepared.decision.evidence as Record<string, unknown>),
+          rejectedName: input.name, rejectedAgainst: overlap,
+        } as Prisma.InputJsonValue } });
+        await updateFailure(decisionId, GrowthDecisionStatus.WAITING_DATA, DECISION_REASON.DUPLICATE_CREATE_BLOCKED);
+        return { decision: await prisma.growthDecision.findUniqueOrThrow({ where: { id: decisionId } }), blocked: true };
+      }
+    } else if (["EXACT_DUPLICATE", "NEAR_DUPLICATE"].includes(duplicate.classification)) {
       if (duplicate.match && !duplicate.match.archivedAt) {
         const redirectedTarget = await readTranslatorSnapshot(duplicate.match.id);
         const redirectedEvidence = { ...(prepared.decision.evidence as Record<string, unknown>), targetChecksum: redirectedTarget?.checksum || null };

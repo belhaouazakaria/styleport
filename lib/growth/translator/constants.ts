@@ -4,7 +4,7 @@ export const TRANSLATOR_DEDUPE_VERSION = "translator_dedupe_v1";
 export const TRANSLATOR_SNAPSHOT_VERSION = "translator_snapshot_v1";
 
 export const MAX_TRANSLATOR_SNAPSHOT_BYTES = 64 * 1024;
-export const MAX_GENERATION_BRIEF_BYTES = 24 * 1024;
+export const MAX_GENERATION_BRIEF_BYTES = 40 * 1024;
 export const MAX_CATEGORY_OPTIONS = 40;
 export const MAX_RELATED_TRANSLATORS = 40;
 export const MAX_REPRESENTATIVE_PINS = 12;

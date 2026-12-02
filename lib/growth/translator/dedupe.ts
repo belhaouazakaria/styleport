@@ -96,3 +96,35 @@ export function classifyTranslatorDuplicate(
   return { classification, match: best.candidate, score: best.score };
 }
 
+
+// Words that make a name sound different without making the concept different.
+const FILLER = new Set([
+  "whimsical", "funny", "classic", "modern", "ultimate", "super", "fun", "playful",
+  "magic", "magical", "epic", "witty", "perfect", "best", "instant", "language",
+  "speak", "talk", "voice", "tone", "english", "my", "your", "style", "styled",
+]);
+
+function conceptTokens(value: string) {
+  return new Set(
+    slugify(value || "").split("-").filter((token) => token.length > 1 && !GENERIC.has(token) && !FILLER.has(token)),
+  );
+}
+
+/**
+ * A new Translator may be related to existing ones but must not be the same
+ * concept under a new name: "Whimsical Court Jester" is "Jester" again. Returns
+ * the first existing name whose distinctive words are contained in the
+ * proposed name (or the reverse) with at most one extra distinctive word.
+ */
+export function findConceptOverlap(proposedName: string, existingNames: string[]) {
+  const proposed = conceptTokens(proposedName);
+  if (!proposed.size) return null;
+  for (const name of existingNames) {
+    const existing = conceptTokens(name);
+    if (!existing.size) continue;
+    const [small, large] = existing.size <= proposed.size ? [existing, proposed] : [proposed, existing];
+    if (large.size - small.size > 1) continue;
+    if ([...small].every((token) => large.has(token))) return name;
+  }
+  return null;
+}
