@@ -33,3 +33,27 @@ describe("daily translator idea from top performers", () => {
     expect(buildPerformanceIdea([row("flat")])).toBeNull();
   });
 });
+
+import { findConceptOverlap } from "@/lib/growth/translator/dedupe";
+
+describe("a new translator must not repeat an existing concept", () => {
+  const existing = ["Jester Translator", "Pirate Translator", "Jealous Language Translator", "1890s Victorian English Translator"];
+
+  it("rejects a renamed or prefixed copy of an existing concept", () => {
+    expect(findConceptOverlap("Whimsical Court Jester Translator", existing)).toBe("Jester Translator");
+    expect(findConceptOverlap("Jester Translator", existing)).toBe("Jester Translator");
+    expect(findConceptOverlap("Funny Jealous Translator", existing)).toBe("Jealous Language Translator");
+  });
+
+  it("allows related but different concepts", () => {
+    expect(findConceptOverlap("Medieval Knight Translator", existing)).toBeNull();
+    expect(findConceptOverlap("Passive Aggressive Coworker Translator", existing)).toBeNull();
+    expect(findConceptOverlap("Yandere Language Translator", existing)).toBeNull();
+  });
+
+  it("tells the generator what was already rejected", async () => {
+    const { buildPerformanceIdea } = await import("@/lib/growth/translator/performance-idea");
+    const idea = buildPerformanceIdea([{ slug: "a", name: "A Translator", impressions: 1000, saves: 5, pinClicks: 1, outboundClicks: 3 }], ["Whimsical Court Jester Translator"]);
+    expect(idea?.intendedNeed).toContain("do not create anything like: Whimsical Court Jester Translator");
+  });
+});

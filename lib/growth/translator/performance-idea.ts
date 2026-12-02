@@ -43,7 +43,7 @@ function plainName(name: string) {
  * audience as the proven winners, with a clearly different persona. Dedupe,
  * quality checks and the AI budget are enforced by the generator as usual.
  */
-export function buildPerformanceIdea(rows: TranslatorPerformanceRow[]): PerformanceIdea | null {
+export function buildPerformanceIdea(rows: TranslatorPerformanceRow[], avoid: string[] = []): PerformanceIdea | null {
   const winners = rankTopTranslators(rows);
   if (!winners.length) return null;
   const names = winners.map((item) => plainName(item.name)).join(", ");
@@ -52,7 +52,8 @@ export function buildPerformanceIdea(rows: TranslatorPerformanceRow[]): Performa
     intendedNeed:
       `Our Pinterest audience engages most with: ${names}. Create ONE new, original SayTwist Translator for the same audience ` +
       "that shares what makes these work (a fun, instantly recognisable voice and a shareable result) but is a clearly " +
-      "different persona or topic from every existing Translator. Do not copy competitor or source prompts.",
+      "different persona or topic from every existing Translator. Do not copy competitor or source prompts." +
+      (avoid.length ? ` Already rejected as duplicates, do not create anything like: ${avoid.slice(0, 3).join(", ")}.` : ""),
     score: 70,
     winners: winners.map((item) => ({ slug: item.slug, name: item.name, engagement: item.engagement })),
   };

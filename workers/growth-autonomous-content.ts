@@ -196,53 +196,68 @@ async function runScopedContentJob(input: {
  * audience of our best-performing translators on Pinterest. One per UTC day.
  */
 async function preparePerformanceBackedTranslator(day: string) {
-  const idea = buildPerformanceIdea(await loadTranslatorPerformance(day));
-  if (!idea) return { selected: 0, prepared: 0, status: "RESEARCH_MISSING" as const };
-  const idempotencyKey = "performance-idea-translator:" + day;
-  const prior = await prisma.growthDecision.findUnique({ where: { idempotencyKey } });
-  let decisionId: string;
-  if (prior) {
-    if (prior.status !== GrowthDecisionStatus.PROPOSED) return { selected: 0, prepared: 0, status: "ALREADY_ATTEMPTED" as const };
-    decisionId = prior.id;
-  } else {
-    const decision = await prisma.growthDecision.create({ data: {
-      opportunityId: null,
-      type: "CREATE_TRANSLATOR",
-      status: GrowthDecisionStatus.PROPOSED,
-      decisionModelVersion: TRANSLATOR_AUTOPILOT_VERSION,
-      qualityModelVersion: TRANSLATOR_QUALITY_VERSION,
-      dedupeModelVersion: TRANSLATOR_DEDUPE_VERSION,
-      confidence: idea.score,
-      reasonCodes: ["TOP_TRANSLATOR_PERFORMANCE_IDEA", "ORIGINAL_TRANSLATOR_REQUIRED"],
-      idempotencyKey,
-      evidence: {
-        opportunityType: "TOP_PERFORMER_COMPANION",
-        score: idea.score,
+  const rows = await loadTranslatorPerformance(day);
+  const avoid: string[] = [];
+  // At most two attempts a day: if the first idea is a duplicate of an existing
+  // Translator it is rejected and one more is tried that avoids it.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const idea = buildPerformanceIdea(rows, avoid);
+    if (!idea) return { selected: 0, prepared: 0, status: "RESEARCH_MISSING" as const };
+    const idempotencyKey = "performance-idea-translator:" + day + (attempt > 1 ? ":" + attempt : "");
+    const prior = await prisma.growthDecision.findUnique({ where: { idempotencyKey } });
+    let decisionId: string;
+    if (prior) {
+      if (prior.status !== GrowthDecisionStatus.PROPOSED) {
+        const rejected = (prior.evidence as { rejectedName?: unknown } | null)?.rejectedName;
+        if (attempt < 2 && typeof rejected === "string") { avoid.push(rejected); continue; }
+        return { selected: 0, prepared: 0, status: "ALREADY_ATTEMPTED" as const };
+      }
+      decisionId = prior.id;
+    } else {
+      const decision = await prisma.growthDecision.create({ data: {
+        opportunityId: null,
+        type: "CREATE_TRANSLATOR",
+        status: GrowthDecisionStatus.PROPOSED,
+        decisionModelVersion: TRANSLATOR_AUTOPILOT_VERSION,
+        qualityModelVersion: TRANSLATOR_QUALITY_VERSION,
+        dedupeModelVersion: TRANSLATOR_DEDUPE_VERSION,
         confidence: idea.score,
-        evidenceQuality: "KNOWN",
-        clusterName: idea.clusterName,
-        topPerformers: idea.winners,
-        intendedNeed: idea.intendedNeed,
-        sourceReasonCodes: ["TOP_TRANSLATOR_PERFORMANCE_IDEA", "EDITORIAL_QUALITY_AND_DEDUPE_REQUIRED"],
-        representativePins: [],
-        mappedTranslatorIds: [],
-      } as Prisma.InputJsonValue,
-    } });
-    decisionId = decision.id;
-    await recordGrowthActivity({
-      actorKind: GrowthActivityActorKind.WORKER,
-      entityType: "GrowthDecision", entityId: decision.id,
-      action: "PERFORMANCE_TRANSLATOR_DECISION_CREATED",
-      toState: decision.status,
-      correlationKey: idempotencyKey,
-      summary: { winners: idea.winners.map(item => item.slug) },
-    });
+        reasonCodes: ["TOP_TRANSLATOR_PERFORMANCE_IDEA", "ORIGINAL_TRANSLATOR_REQUIRED"],
+        idempotencyKey,
+        evidence: {
+          opportunityType: "TOP_PERFORMER_COMPANION",
+          score: idea.score,
+          confidence: idea.score,
+          evidenceQuality: "KNOWN",
+          clusterName: idea.clusterName,
+          topPerformers: idea.winners,
+          intendedNeed: idea.intendedNeed,
+          sourceReasonCodes: ["TOP_TRANSLATOR_PERFORMANCE_IDEA", "EDITORIAL_QUALITY_AND_DEDUPE_REQUIRED"],
+          representativePins: [],
+          mappedTranslatorIds: [],
+        } as Prisma.InputJsonValue,
+      } });
+      decisionId = decision.id;
+      await recordGrowthActivity({
+        actorKind: GrowthActivityActorKind.WORKER,
+        entityType: "GrowthDecision", entityId: decision.id,
+        action: "PERFORMANCE_TRANSLATOR_DECISION_CREATED",
+        toState: decision.status,
+        correlationKey: idempotencyKey,
+        summary: { winners: idea.winners.map(item => item.slug), attempt },
+      });
+    }
+    await runScopedContentJob({ type: GrowthJobType.TRANSLATOR_AUTOPILOT_EXECUTE,
+      key: idempotencyKey + ":execute", payload: { decisionId } });
+    const final = await prisma.growthDecision.findUnique({ where: { id: decisionId }, select: { status: true, evidence: true } });
+    if (final?.status === GrowthDecisionStatus.COMPLETED) {
+      return { selected: 1, prepared: 1, status: "PREPARED" as const };
+    }
+    const rejected = (final?.evidence as { rejectedName?: unknown } | null)?.rejectedName;
+    if (attempt < 2 && typeof rejected === "string") { avoid.push(rejected); continue; }
+    return { selected: 1, prepared: 0, status: "QUALITY_OR_BUDGET_BLOCKED" as const };
   }
-  await runScopedContentJob({ type: GrowthJobType.TRANSLATOR_AUTOPILOT_EXECUTE,
-    key: idempotencyKey + ":execute", payload: { decisionId } });
-  const final = await prisma.growthDecision.findUnique({ where: { id: decisionId }, select: { status: true } });
-  const complete = final?.status === GrowthDecisionStatus.COMPLETED;
-  return { selected: 1, prepared: complete ? 1 : 0, status: complete ? "PREPARED" as const : "QUALITY_OR_BUDGET_BLOCKED" as const };
+  return { selected: 0, prepared: 0, status: "ALREADY_ATTEMPTED" as const };
 }
 
 async function prepareResearchBackedTranslator(day: string, desired: number) {
