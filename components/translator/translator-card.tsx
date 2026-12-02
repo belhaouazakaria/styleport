@@ -449,7 +449,7 @@ interface TranslatorCardProps {
   shareGate?: GateConfig;
 }
 
-const SHARE_GATE_OFF: GateConfig = { enabled: false, freeResults: 2, passHours: 4 };
+const SHARE_GATE_OFF: GateConfig = { enabled: false, freeResults: 2, passHours: 0 };
 
 function PinterestIcon({ className }: { className?: string }) {
   return (

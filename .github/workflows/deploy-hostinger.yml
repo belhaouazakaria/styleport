@@ -64,16 +64,34 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      # The same lint, typecheck and tests already ran for this exact commit in
+      # the CI workflow on main. Reuse that result instead of repeating it; with
+      # no matching passing run, every check below still runs.
+      - name: Look for a passing main CI run for this commit
+        id: prior_ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          passed=false
+          count=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&event=push&branch=main&status=success" --jq '.total_count' || echo 0)
+          if [ "${count:-0}" -ge 1 ]; then passed=true; fi
+          echo "passed=${passed}" >> "$GITHUB_OUTPUT"
+          echo "Main CI already passed for ${GITHUB_SHA}: ${passed}"
+
       - name: Validate production env contract
         run: npm run validate:env:production
 
       - name: Lint
+        if: steps.prior_ci.outputs.passed != 'true'
         run: npm run lint
 
       - name: Typecheck
+        if: steps.prior_ci.outputs.passed != 'true'
         run: npm run typecheck
 
       - name: Test
+        if: steps.prior_ci.outputs.passed != 'true'
         run: npm run test
 
       - name: Validate deployment shell
@@ -125,6 +143,7 @@ jobs:
       - name: Verify deploy bundle contents
         run: |
           set -eu
+          tar -tzf release.tar.gz > bundle-listing.txt
           for entry in \
             .release-sha \
             .next/BUILD_ID \
@@ -147,8 +166,12 @@ jobs:
             ecosystem.config.cjs \
             tsconfig.json \
             server.js; do
-            tar -tzf release.tar.gz "$entry" >/dev/null
+            grep -qxF -- "$entry" bundle-listing.txt || {
+              echo "::error::Release bundle is missing $entry"
+              exit 1
+            }
           done
+          rm -f bundle-listing.txt
 
       - name: Upload deploy artifact
         uses: actions/upload-artifact@v4
