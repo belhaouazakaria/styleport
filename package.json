@@ -13,6 +13,7 @@
     "start": "node server.js",
     "start:hostinger": "node server.js",
     "start:editorial-worker": "tsx workers/editorial-worker.ts",
+    "blog:run": "tsx workers/blog-worker.ts",
     "growth:worker": "tsx workers/growth-worker.ts",
     "growth:daily-report": "tsx workers/growth-report-runner.ts",
     "growth:telegram:verify": "tsx scripts/growth-telegram-verify.ts",

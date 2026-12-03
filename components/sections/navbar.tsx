@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import {
+import { BookOpen,
   Compass,
   LayoutGrid,
   Menu,
@@ -84,6 +84,12 @@ export function Navbar({
               className="text-muted-ink hover:bg-muted-surface hover:text-ink inline-flex h-11 items-center rounded-full px-4 text-sm font-semibold transition"
             >
               Ideas
+            </Link>
+            <Link
+              href="/blog"
+              className="text-muted-ink hover:bg-muted-surface hover:text-ink inline-flex h-11 items-center rounded-full px-4 text-sm font-semibold transition"
+            >
+              Blog
             </Link>
             <Link
               href="/contact"
@@ -180,6 +186,14 @@ export function Navbar({
                 >
                   <Compass className="h-4 w-4" />
                   Ideas
+                </Link>
+                <Link
+                  href="/blog"
+                  onClick={() => setMobileOpen(false)}
+                  className="border-border bg-surface text-ink hover:border-brand-300 hover:text-brand-700 focus-visible:ring-brand-500/60 inline-flex h-11 w-full items-center gap-2 rounded-xl border px-3 text-sm font-medium transition focus-visible:ring-2 focus-visible:outline-none"
+                >
+                  <BookOpen className="h-4 w-4" />
+                  Blog
                 </Link>
                 <Link
                   href="/contact"

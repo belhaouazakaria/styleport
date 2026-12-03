@@ -1,4 +1,6 @@
+import { HomeSeoSections } from "@/components/public/home-seo-sections";
 import { JsonLdScript } from "@/components/seo/json-ld";
+import { getBlogIndex, getPublicTranslatorRefs } from "@/lib/blog/data";
 import { buildWebsiteJsonLd } from "@/lib/seo/structured-data";
 import type { Metadata } from "next";
 import { AdDeviceType, AdPageType } from "@prisma/client";
@@ -34,6 +36,26 @@ interface PageProps {
 export const dynamic = "force-dynamic";
 
 const PUBLIC_DATA_TIMEOUT_MS = 2_000;
+
+const HOME_SEO_TITLE = "AI Text Translator: Rewrite Words in Any Style | SayTwist";
+const HOME_SEO_DESCRIPTION =
+  "Free AI text translators that rewrite your words in any style: Shakespearean English, Gen Z slang, emoji, fancy English and more. Pick a voice and try it.";
+// Highest-demand, indexable translators from the keyword research. Missing or
+// retired slugs are skipped automatically.
+const HOME_POPULAR_SLUGS = [
+  "shakespearean-english-translator",
+  "fancy-english-translator",
+  "emoji-translator",
+  "archaic-english-translator",
+  "victorian-language-translator",
+  "medieval-talk-translator",
+  "rhyming-translator",
+  "uwu-translator",
+  "meme-translator",
+  "jester-translator",
+  "sarcastic-translator",
+  "love-translator",
+];
 
 async function withPublicDataFallback<T>(
   label: string,
@@ -81,16 +103,16 @@ export async function generateMetadata({
   const hasPagination = Math.max(1, Number(params.page || 1) || 1) > 1;
 
   return {
-    title: homepageTitle,
-    description:
-      "AI-powered text translators to rewrite text into different styles, tones, and personalities. Give your words a different twist.",
+    // The visible H1 stays brand-led and editable in admin; the search title
+    // carries the phrases people actually search for.
+    title: { absolute: HOME_SEO_TITLE },
+    description: HOME_SEO_DESCRIPTION,
     alternates: {
       canonical: hasCategory || hasSearch ? "/" : "/",
     },
     openGraph: {
       title: siteTitle,
-      description:
-        "AI-powered text translators to rewrite text into different styles, tones, and personalities. Give your words a different twist.",
+      description: HOME_SEO_DESCRIPTION,
       type: "website",
       url: homeUrl,
       images: [
@@ -105,8 +127,7 @@ export async function generateMetadata({
     twitter: {
       card: "summary_large_image",
       title: siteTitle,
-      description:
-        "AI-powered text translators to rewrite text into different styles, tones, and personalities. Give your words a different twist.",
+      description: HOME_SEO_DESCRIPTION,
       images: [ogImageUrl],
     },
     robots: hasSearch || hasCategory || hasPagination
@@ -157,7 +178,8 @@ export default async function HomePage({ searchParams }: PageProps) {
         },
       );
 
-  const [discovery, newestCatalog, featured, desktopAds, mobileAds] =
+  const showSeoSections = useNewestCatalog && page === 1;
+  const [discovery, newestCatalog, featured, desktopAds, mobileAds, popular, blogPosts] =
     await Promise.all([
       discoveryTask,
       useNewestCatalog
@@ -194,6 +216,12 @@ export default async function HomePage({ searchParams }: PageProps) {
         }),
         [],
       ),
+      showSeoSections
+        ? withPublicDataFallback("popular translators", getPublicTranslatorRefs(HOME_POPULAR_SLUGS), [])
+        : Promise.resolve([]),
+      showSeoSections
+        ? withPublicDataFallback("blog teasers", getBlogIndex(), [])
+        : Promise.resolve([]),
     ]);
   const catalogTranslators =
     useNewestCatalog && newestCatalog
@@ -302,6 +330,13 @@ export default async function HomePage({ searchParams }: PageProps) {
             />
           </div>
         </section>
+
+        {showSeoSections ? (
+          <HomeSeoSections
+            popular={popular}
+            posts={blogPosts.slice(0, 3).map((post) => ({ slug: post.slug, title: post.title, excerpt: post.excerpt }))}
+          />
+        ) : null}
 
         {mobileAds.length ? (
           <section className="mx-auto mt-8 w-full max-w-7xl px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-6 md:hidden">

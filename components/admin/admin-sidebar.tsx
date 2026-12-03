@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import {
+import { BookOpen,
   BarChart3,
   Cog,
   FolderTree,
@@ -32,6 +32,7 @@ const links = [
   { href: "/admin", label: "Overview", icon: BarChart3 },
   { href: "/admin/growth", label: "Growth", icon: Gauge },
   { href: "/admin/translators", label: "Translators", icon: Sparkles },
+  { href: "/admin/blog", label: "Blog", icon: BookOpen },
   { href: "/admin/categories", label: "Categories", icon: FolderTree },
   { href: "/admin/requests", label: "Create Submissions", icon: MessageSquareText },
   { href: "/admin/comments", label: "Comments", icon: MessageCircleMore },

@@ -1,3 +1,4 @@
+import { formatBlogReportField } from "@/lib/blog/report-format";
 import { nextAction, percentChange, type BriefingData } from "@/lib/growth/reporting/briefing";
 
 /** Compact number: 1,234 -> 1.2K, 89,045 -> 89K. */
@@ -126,6 +127,8 @@ export function briefingEmbed(data: BriefingData, reportUrl: string): DiscordBri
   if (pages) fields.push({ name: "🔥 Top pages", value: pages, inline: true });
   if (queries) fields.push({ name: "💬 Top searches (7 days)", value: queries, inline: true });
   fields.push({ name: "🛠️ Growth activity", value: ops, inline: false });
+  const blog = data.blog ? formatBlogReportField(data.blog) : "";
+  if (blog) fields.push({ name: "📝 Blog", value: blog, inline: false });
   if (next) fields.push({ name: "👉 Next move", value: next, inline: false });
 
   const summary = [s.sessions !== null ? `${compact(s.sessions)} visits` : null, p.outboundClicks !== null ? `${compact(p.outboundClicks)} Pinterest clicks` : null].filter(Boolean).join(", ");
