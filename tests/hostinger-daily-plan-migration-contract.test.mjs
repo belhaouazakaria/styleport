@@ -15,7 +15,9 @@ describe("daily Growth plan production migration gate", () => {
     expect(migration).toContain('/home/saytwist/.local/share/saytwist/growth-daily-plan-migrations');
     expect(migration).toContain('applied.length===41');
     expect(migration).toContain('names.length!==42||names[41]!==expected');
-    expect(migration).toContain('status IN ($1::"GrowthJobStatus",$2::"GrowthJobStatus",$3::"GrowthJobStatus")');
+    // CLAIMED/RUNNING always block. A FAILED_RETRYABLE job blocks too, except read-only
+    // analytics recovery, which is only waiting for its retry time and cannot be mid-run.
+    expect(migration).toContain('status IN ($1::"GrowthJobStatus",$2::"GrowthJobStatus") OR (status=$3::"GrowthJobStatus" AND type<>$4::"GrowthJobType")');
     expect(migration).toContain('WHERE status=$1::"GrowthJobStatus" ORDER BY id');
     expect(migration).toContain('Production database preflight failed: $db_state');
     expect(migration).toContain('WHERE id=$1');

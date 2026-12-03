@@ -1,5 +1,6 @@
 import { runBlogCycle } from "@/lib/blog/runner";
 import { loadBlogReportSection } from "@/lib/blog/report";
+import { requeueFailedTopics } from "@/lib/blog/topics";
 
 /**
  * Scheduled blog publisher. Safe to run daily: it only writes when the weekly
@@ -7,6 +8,7 @@ import { loadBlogReportSection } from "@/lib/blog/report";
  *
  *   tsx workers/blog-worker.ts            run the normal schedule
  *   tsx workers/blog-worker.ts --force    publish the next topic now
+ *   tsx workers/blog-worker.ts --requeue-failed   retry topics that failed, then run normally
  */
 async function notify(message: string) {
   const url = process.env.BLOG_DISCORD_WEBHOOK_URL?.trim();
@@ -27,6 +29,7 @@ async function notify(message: string) {
 }
 
 async function main() {
+  if (process.argv.includes("--requeue-failed")) console.log("[blog-worker] requeued failed topics:", await requeueFailedTopics());
   const result = await runBlogCycle({ force: process.argv.includes("--force") });
   console.log("[blog-worker]", JSON.stringify(result));
   if (result.status === "PUBLISHED") {

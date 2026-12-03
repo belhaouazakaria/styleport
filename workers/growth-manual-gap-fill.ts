@@ -1,3 +1,4 @@
+import { reasonCode, waitForIdle } from "@/lib/growth/operations/idle-wait";
 import {
   GrowthJobStatus,
   GrowthJobType,
@@ -103,42 +104,12 @@ export async function runManualGapFillRequest(
       throw new Error("MANUAL_GAP_FILL_JOB_INVALID");
     }
 
-    const [settings, blockers] = await Promise.all([
-      prisma.growthSettings.findUnique({
-        where: { id: "global" },
-        select: {
-          enabled: true,
-          attributionEnabled: true,
-          workerActivationExpiresAt: true,
-        },
-      }),
-      countBlockingGrowthJobs(prisma, jobIds),
-    ]);
-    if (
-      !settings ||
-      settings.enabled ||
-      settings.attributionEnabled ||
-      settings.workerActivationExpiresAt !== null ||
-      blockers !== 0
-    ) {
+    if (!(await waitForIdle(() => isGrowthIdle(jobIds)))) {
       throw new Error("MANUAL_GAP_FILL_GROWTH_NOT_IDLE");
     }
 
     const deadline = new Date(Date.now() + LEASE_MS);
-    const admitted = await prisma.growthSettings.updateMany({
-      where: {
-        id: "global",
-        enabled: false,
-        attributionEnabled: false,
-        workerActivationExpiresAt: null,
-      },
-      data: {
-        enabled: true,
-        workerActivationExpiresAt: deadline,
-        configVersion: { increment: 1 },
-      },
-    });
-    if (admitted.count !== 1) throw new Error("MANUAL_GAP_FILL_LEASE_RACE");
+    await admitLease(deadline, jobIds);
 
     try {
       const workerId = `manual-gap-fill:${requestId}`.slice(0, 191);
@@ -192,45 +163,45 @@ export async function runManualGapFillRequest(
  * leased runtime. The daily-source-drafts function re-derives how many are
  * missing (rejected drafts excluded), so this can never exceed the day's share.
  */
+async function isGrowthIdle(jobIds: string[]) {
+  const [settings, blockers] = await Promise.all([
+    prisma.growthSettings.findUnique({
+      where: { id: "global" },
+      select: { enabled: true, attributionEnabled: true, workerActivationExpiresAt: true },
+    }),
+    countBlockingGrowthJobs(prisma, jobIds),
+  ]);
+  return (
+    Boolean(settings) &&
+    !settings!.enabled &&
+    !settings!.attributionEnabled &&
+    settings!.workerActivationExpiresAt === null &&
+    blockers === 0
+  );
+}
+
+/** Takes the single worker lease, waiting briefly if an hourly analytics job holds it. */
+async function admitLease(deadline: Date, jobIds: string[]) {
+  const admitted = await waitForIdle(async () => {
+    if (!(await isGrowthIdle(jobIds))) return false;
+    const result = await prisma.growthSettings.updateMany({
+      where: { id: "global", enabled: false, attributionEnabled: false, workerActivationExpiresAt: null },
+      data: { enabled: true, workerActivationExpiresAt: deadline, configVersion: { increment: 1 } },
+    });
+    return result.count === 1;
+  });
+  if (!admitted) throw new Error("MANUAL_GAP_FILL_LEASE_RACE");
+}
+
 async function fillSourceShare(jobIds: string[]) {
   let created = 0;
   for (let i = 0; i < 2; i++) {
     if ((await countMissingSourceDrafts(new Date())) <= 0) break;
-    const [settings, blockers] = await Promise.all([
-      prisma.growthSettings.findUnique({
-        where: { id: "global" },
-        select: {
-          enabled: true,
-          attributionEnabled: true,
-          workerActivationExpiresAt: true,
-        },
-      }),
-      countBlockingGrowthJobs(prisma, jobIds),
-    ]);
-    if (
-      !settings ||
-      settings.enabled ||
-      settings.attributionEnabled ||
-      settings.workerActivationExpiresAt !== null ||
-      blockers !== 0
-    ) {
+    if (!(await waitForIdle(() => isGrowthIdle(jobIds)))) {
       throw new Error("MANUAL_GAP_FILL_GROWTH_NOT_IDLE");
     }
     const deadline = new Date(Date.now() + LEASE_MS);
-    const admitted = await prisma.growthSettings.updateMany({
-      where: {
-        id: "global",
-        enabled: false,
-        attributionEnabled: false,
-        workerActivationExpiresAt: null,
-      },
-      data: {
-        enabled: true,
-        workerActivationExpiresAt: deadline,
-        configVersion: { increment: 1 },
-      },
-    });
-    if (admitted.count !== 1) throw new Error("MANUAL_GAP_FILL_LEASE_RACE");
+    await admitLease(deadline, jobIds);
     let step;
     try {
       step = await prepareDailySourceCreativeDrafts(new Date(), true);
@@ -251,8 +222,9 @@ async function main() {
 if (process.env.GROWTH_MANUAL_GAP_FILL_ENTRYPOINT === "true") {
   main()
     .then(() => process.exit(0))
-    .catch(() => {
+    .catch((error) => {
       process.stderr.write("MANUAL_GAP_FILL_FAILED\n");
+      process.stderr.write("MANUAL_GAP_FILL_REASON=" + reasonCode(error) + "\n");
       process.exit(1);
     });
 }

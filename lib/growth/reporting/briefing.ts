@@ -39,6 +39,7 @@ export interface BriefingData {
   ops: { pinsPublished: number; translatorsCreated: number; ideasCreated: number };
   /** Optional so older callers and tests keep working. */
   blog?: import("@/lib/blog/report-format").BlogReportSection | null;
+  newTranslators?: import("@/lib/growth/reporting/new-translators").NewTranslatorItem[];
 }
 
 const DAY = 86_400_000;
@@ -238,6 +239,7 @@ export async function loadBriefingData(date: string): Promise<BriefingData> {
       topQueries7,
     },
     ops: { pinsPublished, translatorsCreated, ideasCreated },
+    newTranslators: await import("@/lib/growth/reporting/new-translators").then((module) => module.loadNewTranslators()).catch(() => []),
     blog: await import("@/lib/blog/report").then((module) => module.loadBlogReportSection()).catch(() => null),
   };
 }

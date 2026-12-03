@@ -138,6 +138,10 @@ function run() {
     // Fixed, non-secret diagnostics so an alert says why.
     const errorCode = child.error && /^[A-Z0-9_]{1,20}$/.test(String(child.error.code)) ? "_" + child.error.code : "";
     const gap = lines[6] === "GROWTH_DAILY_FRESH_QUOTA=GAP_REQUIRES_REVIEW" ? "_GAP" : "";
+    // Pass the worker's own fixed stage/reason lines to the journal so an alert says why.
+    for (const line of String(child.stderr || "").split("\n")) {
+      if (/^GROWTH_DAILY_FRESH_(STAGE|REASON)=[A-Z0-9_]{1,80}$/.test(line)) process.stderr.write(line + "\n");
+    }
     throw Error("FRESH_CHILD_BLOCKED" + errorCode + "_EXIT" + String(child.status === null ? "NONE" : child.status) +
       "_LINES" + lines.length + gap);
   }

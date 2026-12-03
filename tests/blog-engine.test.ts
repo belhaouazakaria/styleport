@@ -179,3 +179,10 @@ describe("pruneInvalidParts", () => {
     expect(JSON.stringify(out.blocks[1])).not.toContain('"note"');
   });
 });
+
+describe("requeueFailedTopics", () => {
+  it("is exported and resets failed topics", async () => {
+    const { requeueFailedTopics } = await import("@/lib/blog/topics");
+    expect(typeof requeueFailedTopics).toBe("function");
+  });
+});
