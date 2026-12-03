@@ -1,3 +1,4 @@
+import { ZodError } from "zod";
 import { DEFAULT_MODEL } from "@/lib/constants";
 import { getServerEnv } from "@/lib/env";
 import { generateOpenAIText } from "@/lib/openai";
@@ -144,6 +145,17 @@ function extractJson(text: string): unknown {
   throw new Error("The model did not return JSON.");
 }
 
+function describeSchemaError(error: unknown) {
+  if (error instanceof ZodError) {
+    return error.issues
+      .slice(0, 8)
+      .map((issue) => `${issue.path.join(".") || "root"}: ${issue.message}`)
+      .join("; ")
+      .slice(0, 600);
+  }
+  return error instanceof Error ? error.message.slice(0, 300) : "Invalid output.";
+}
+
 export class BlogGenerationError extends Error {
   constructor(message: string, readonly diagnostics: BlogQualityDiagnostic[] = []) {
     super(message);
@@ -192,7 +204,7 @@ export async function generateBlogDraft(
     try {
       candidate = generatedBlogPostSchema.parse(sanitizeGeneratedText(extractJson(response.text)));
     } catch (error) {
-      lastDiagnostics = [{ code: "SCHEMA_INVALID", message: error instanceof Error ? error.message.slice(0, 300) : "Invalid output." }];
+      lastDiagnostics = [{ code: "SCHEMA_INVALID", message: describeSchemaError(error) }];
       repair = lastDiagnostics;
       continue;
     }
@@ -203,7 +215,7 @@ export async function generateBlogDraft(
     repair = quality.diagnostics;
   }
   throw new BlogGenerationError(
-    `Draft failed the quality gate: ${lastDiagnostics.map((item) => item.code).join(", ")}`,
+    `Draft failed the quality gate: ${lastDiagnostics.map((item) => (item.code === "SCHEMA_INVALID" ? `${item.code} (${item.message.slice(0, 160)})` : item.code)).join(", ")}`,
     lastDiagnostics,
   );
 }
