@@ -129,7 +129,7 @@ export function buildBlogUserPrompt(request: BlogGenerationRequest, repair?: Blo
           .join("\n")}`
       : "",
     repair?.some((item) => item.code === "THIN_CONTENT") && previousDraft
-      ? `Your previous draft is below. It is too short. Return the full article again with every section expanded: add concrete detail, more paragraphs per section, more before/after examples and practical tips, until it clears the minimum with room to spare. Keep what is good and keep it accurate.\n${previousDraft}`
+      ? `Your previous draft is below as plain text. It is too short. Write the full article again as the required JSON, with every section expanded: add concrete detail, more paragraphs per section, more before/after examples and practical tips, until it clears the minimum with room to spare. Keep what is good and keep it accurate.\n${previousDraft}`
       : "",
     "Required JSON shape:",
     JSON.stringify(OUTPUT_SHAPE),
@@ -138,10 +138,25 @@ export function buildBlogUserPrompt(request: BlogGenerationRequest, repair?: Blo
     .join("\n\n");
 }
 
+/** Readable text version of a draft, so a rewrite prompt does not teach the model to echo escaped JSON. */
+export function draftAsPlainText(post: GeneratedBlogPost): string {
+  const lines: string[] = [`TITLE: ${post.title}`];
+  for (const block of post.blocks) {
+    if (block.type === "HEADING") lines.push(`\n${"#".repeat(block.level)} ${block.text}`);
+    else if (block.type === "INTRO" || block.type === "PARAGRAPH") lines.push(block.text);
+    else if (block.type === "CALLOUT") lines.push(`Tip: ${block.text}`);
+    else if (block.type === "LIST") lines.push(block.items.map((item) => `- ${item.text}`).join("\n"));
+    else if (block.type === "EXAMPLES") lines.push(block.items.map((item) => `Before: ${item.before} / After: ${item.after}`).join("\n"));
+  }
+  return lines.join("\n").slice(0, 24_000);
+}
+
 function extractJson(text: string): unknown {
   const trimmed = text.trim();
   try {
-    return JSON.parse(trimmed);
+    const parsed: unknown = JSON.parse(trimmed);
+    // A model that echoes escaped JSON returns it as one string; unwrap it once.
+    return typeof parsed === "string" ? JSON.parse(parsed) : parsed;
   } catch {
     /* fall through to bounded extraction */
   }
@@ -251,7 +266,7 @@ export async function generateBlogDraft(
     if (quality.valid) return { post: candidate, wordCount: quality.wordCount, model, attempts: attempt };
     lastDiagnostics = quality.diagnostics;
     repair = quality.diagnostics;
-    previousDraft = JSON.stringify(candidate).slice(0, 30_000);
+    previousDraft = draftAsPlainText(candidate);
   }
   throw new BlogGenerationError(
     `Draft failed the quality gate: ${lastDiagnostics.map((item) => (["SCHEMA_INVALID", "THIN_CONTENT", "TOO_LONG"].includes(item.code) ? `${item.code} (${item.message.slice(0, 120)})` : item.code)).join(", ")}`,
