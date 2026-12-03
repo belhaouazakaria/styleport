@@ -465,10 +465,19 @@ function PinterestIcon({ className }: { className?: string }) {
   );
 }
 
+/**
+ * Share the page on the host the visitor is on (saytwist.com or the
+ * translator.whattypeof.com mirror), without query strings or hashes.
+ * The server-provided canonical URL is only a fallback.
+ */
+function currentPageUrl(fallback?: string) {
+  if (typeof window === "undefined") return fallback || "";
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
 export function TranslatorCard({
   translator,
   shareUrl,
-  pinImageUrl,
   attributionEnabled = false,
   nextStyles = [],
   adSlot = null,
@@ -869,7 +878,7 @@ export function TranslatorCard({
   }
 
   async function shareInAppBrowser(text: string) {
-    const url = shareUrl || window.location.href;
+    const url = currentPageUrl(shareUrl);
     const outcome = await shareLink({ title: translator.name, text, url });
     if (outcome === "shared") trackShare(translator.slug, "share_sheet");
     if (outcome === "copied") trackShare(translator.slug, "copy_link");
@@ -894,10 +903,8 @@ export function TranslatorCard({
       void shareInAppBrowser(`${translator.name} — ${translator.shortDescription}`);
       return;
     }
-    const pageUrl =
-      shareUrl || (typeof window !== "undefined" ? window.location.href : "");
+    const pageUrl = currentPageUrl(shareUrl);
     const mediaUrl =
-      pinImageUrl ||
       (typeof window !== "undefined"
         ? `${window.location.origin}/translators/${translator.slug}/pin-image`
         : "");
@@ -917,7 +924,7 @@ export function TranslatorCard({
   }
 
   function handleGateShare() {
-    const pageUrl = new URL(shareUrl || window.location.href, window.location.href);
+    const pageUrl = new URL(currentPageUrl(shareUrl));
     pageUrl.searchParams.set("utm_source", "pinterest");
     pageUrl.searchParams.set("utm_medium", "user_share");
     pageUrl.searchParams.set("utm_campaign", "share_unlock");
@@ -947,7 +954,6 @@ export function TranslatorCard({
     }
     const mediaUrl =
       resultPinMediaUrl ||
-      pinImageUrl ||
       `${window.location.origin}/translators/${translator.slug}/pin-image`;
     const intentUrl = new URL("https://www.pinterest.com/pin/create/button/");
     intentUrl.searchParams.set("url", pageUrl.toString());
@@ -964,7 +970,7 @@ export function TranslatorCard({
   }
 
   function openPinterestIntent(mediaUrl: string, translatedText: string) {
-    const pageUrl = shareUrl || window.location.href;
+    const pageUrl = currentPageUrl(shareUrl);
     const description = truncateShareText(
       `${translator.name}: ${translatedText}`,
       RESULT_PIN_DESCRIPTION_MAX,
