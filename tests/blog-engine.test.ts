@@ -186,3 +186,14 @@ describe("requeueFailedTopics", () => {
     expect(typeof requeueFailedTopics).toBe("function");
   });
 });
+
+describe("thin draft repair prompt", () => {
+  it("includes the previous draft when the article was too short", async () => {
+    const { buildBlogUserPrompt } = await import("@/lib/blog/generate");
+    const request = { keyword: "k", intent: "examples" as const, notes: null, primaryTranslator: null, relatedTranslators: [], existingPosts: [] };
+    const prompt = buildBlogUserPrompt(request, [{ code: "THIN_CONTENT", message: "Article has 800 words." }], '{"title":"Old draft"}');
+    expect(prompt).toContain("Old draft");
+    expect(prompt).toContain("too short");
+    expect(buildBlogUserPrompt(request, [{ code: "TOO_LONG", message: "x" }], '{"title":"Old draft"}')).not.toContain("Old draft");
+  });
+});
