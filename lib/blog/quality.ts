@@ -132,7 +132,11 @@ export function validateBlogQuality(post: GeneratedBlogPost, context: BlogQualit
     const firstWords = normalize(intro && intro.type === "INTRO" ? intro.text : "").split(" ").slice(0, 120).join(" ");
     if (!firstWords.includes(keyword)) add("KEYWORD_NOT_IN_INTRO", "The primary keyword must appear in the first 120 words.");
     const headings = post.blocks.filter((block) => block.type === "HEADING").map((block) => (block.type === "HEADING" ? normalize(block.text) : ""));
-    if (!headings.some((heading) => keywordWords.filter((word) => word.length > 3).every((word) => heading.includes(word))))
+    // Most of the keyword's meaningful words must sit in one heading. Requiring every word
+    // rejected natural headings such as "Shakespearean English examples".
+    const significant = keywordWords.filter((word) => word.length > 3);
+    const needed = Math.max(1, Math.ceil(significant.length * 0.66));
+    if (!headings.some((heading) => significant.filter((word) => heading.includes(word)).length >= needed))
       add("KEYWORD_NOT_IN_HEADING", "The primary keyword should appear in at least one heading.");
     const body = normalize(strings.join(" "));
     const occurrences = body.split(keyword).length - 1;
