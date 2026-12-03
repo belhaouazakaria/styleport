@@ -531,12 +531,26 @@ finalize_release() {
     || fail "The new release is healthy, but Growth timer pins could not be restored. Application rollback will be attempted."
   GROWTH_TIMER_COORDINATOR_STARTED=0
   PUBLISH_STARTED=0
-  rm -f "$DEPLOY_ARCHIVE"
+  # Rename first (instant, and frees the path the next fetch checks), then
+  # delete the 400+ MB archive in the background.
+  local archive_trash="$APP_PATH/.release-trash-$RELEASE_ID.tar.gz"
+  if mv -f -- "$DEPLOY_ARCHIVE" "$archive_trash" 2>/dev/null; then
+    nohup rm -f -- "$archive_trash" >/dev/null 2>&1 </dev/null &
+    disown 2>/dev/null || true
+  fi
   log "Recorded deployed release $RELEASE_SHA and removed the uploaded archive."
 }
 
 remove_historical_release_dir() {
-  rm -rf -- "$1"
+  # Renaming inside the same directory is instant. The slow recursive delete
+  # (hundreds of MB of node_modules) runs detached so it never delays the
+  # deploy result; leftovers from an interrupted delete are swept next time.
+  local target="$1" trash
+  trash="$ROLLBACK_ROOT/.deleting-${target##*/}-$$"
+  mv -- "$target" "$trash" || return 1
+  nohup rm -rf -- "$trash" >/dev/null 2>&1 </dev/null &
+  disown 2>/dev/null || true
+  return 0
 }
 
 prune_release_history() {

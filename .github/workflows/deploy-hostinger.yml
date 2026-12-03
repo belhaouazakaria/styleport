@@ -124,7 +124,10 @@ jobs:
         run: |
           set -eu
           printf '%s\n' "${GITHUB_SHA}" > .release-sha
+          # .next/cache is a build-time cache (webpack/SWC) that the production
+          # server never reads; shipping it roughly doubles the artifact.
           tar -czf release.tar.gz \
+            --exclude='.next/cache' \
             .release-sha \
             .next \
             public \
@@ -179,6 +182,9 @@ jobs:
           name: hostinger-release-${{ github.sha }}
           path: release.tar.gz
           retention-days: 14
+          # release.tar.gz is already gzip-compressed; re-deflating it inside
+          # the artifact zip only burns CPU on the runner and on the VPS.
+          compression-level: 0
 
   deploy:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
