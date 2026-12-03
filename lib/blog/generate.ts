@@ -7,6 +7,10 @@ import { slugify } from "@/lib/slugify";
 import { countBlogWords, validateBlogQuality, type BlogQualityContext, type BlogQualityDiagnostic } from "@/lib/blog/quality";
 import {
   BLOG_AUTHOR_NAME,
+  blogBlockSchema,
+  blogExampleSchema,
+  blogFaqSchema,
+  blogListItemSchema,
   generatedBlogPostSchema,
   type BlogIntent,
   type BlogPost,
@@ -145,6 +149,8 @@ function extractJson(text: string): unknown {
   throw new Error("The model did not return JSON.");
 }
 
+const blogListOrExample = { safeParse: (item: unknown) => ({ success: blogListItemSchema.safeParse(item).success || blogExampleSchema.safeParse(item).success }) };
+
 function describeSchemaError(error: unknown) {
   if (error instanceof ZodError) {
     return error.issues
@@ -154,6 +160,33 @@ function describeSchemaError(error: unknown) {
       .slice(0, 600);
   }
   return error instanceof Error ? error.message.slice(0, 300) : "Invalid output.";
+}
+
+/**
+ * Models occasionally emit an empty optional field or one malformed block. Drop
+ * those pieces instead of rejecting the whole article; the quality gate still
+ * rejects the draft if what remains is too short or missing required blocks.
+ */
+export function pruneInvalidParts(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const draft = { ...(raw as Record<string, unknown>) };
+  const clean = (value: unknown): unknown => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.entries(value).filter(([, item]) => !(typeof item === "string" && item.trim() === "")));
+  };
+  if (Array.isArray(draft.blocks)) {
+    draft.blocks = draft.blocks
+      .map((block) => {
+        const cleaned = clean(block) as Record<string, unknown>;
+        if (cleaned && Array.isArray(cleaned.items)) {
+          cleaned.items = cleaned.items.map(clean).filter((item) => blogListOrExample.safeParse(item).success);
+        }
+        return cleaned;
+      })
+      .filter((block) => blogBlockSchema.safeParse(block).success);
+  }
+  if (Array.isArray(draft.faq)) draft.faq = draft.faq.map(clean).filter((item) => blogFaqSchema.safeParse(item).success);
+  return draft;
 }
 
 export class BlogGenerationError extends Error {
@@ -202,7 +235,7 @@ export async function generateBlogDraft(
     model = response.model;
     let candidate: GeneratedBlogPost;
     try {
-      candidate = generatedBlogPostSchema.parse(sanitizeGeneratedText(extractJson(response.text)));
+      candidate = generatedBlogPostSchema.parse(pruneInvalidParts(sanitizeGeneratedText(extractJson(response.text))));
     } catch (error) {
       lastDiagnostics = [{ code: "SCHEMA_INVALID", message: describeSchemaError(error) }];
       repair = lastDiagnostics;
