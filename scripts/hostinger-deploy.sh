@@ -420,10 +420,30 @@ backup_current_release() {
 hold_growth_timers() {
   step "growth-timer-hold"
   ensure_command_exists sudo
-  GROWTH_TIMER_COORDINATOR_STARTED=1
-  sudo -n "$GROWTH_TIMER_COORDINATOR" hold "$RELEASE_SHA" \
-    || fail "Could not safely hold the Growth timers for the exact release."
-  log "Held the existing Growth timers before replacing the application release."
+  # Several Growth services run for a few seconds every minute or two. The coordinator
+  # refuses to hold timers while any is active, and does so before it records any state,
+  # so waiting a few seconds and asking again is safe. Any other refusal is final.
+  local attempt output max_attempts=10
+  for attempt in $(seq 1 "$max_attempts"); do
+    if output="$(sudo -n "$GROWTH_TIMER_COORDINATOR" hold "$RELEASE_SHA" 2>&1)"; then
+      printf '%s\n' "$output"
+      GROWTH_TIMER_COORDINATOR_STARTED=1
+      log "Held the existing Growth timers before replacing the application release."
+      return
+    fi
+    printf '%s\n' "$output"
+    if [[ "$output" == *"GROWTH_DEPLOY_COORDINATOR=BLOCKED GROWTH_SERVICE_ACTIVE"* ]]; then
+      if [[ "$attempt" -lt "$max_attempts" ]]; then
+        log "A Growth service is running right now (attempt $attempt of $max_attempts); retrying in 12 seconds."
+        sleep 12
+        continue
+      fi
+      # Nothing was changed, so there is nothing to recover.
+      fail "A Growth service stayed active for the whole retry window; no timers were held."
+    fi
+    GROWTH_TIMER_COORDINATOR_STARTED=1
+    fail "Could not safely hold the Growth timers for the exact release."
+  done
 }
 
 publish_release() {
