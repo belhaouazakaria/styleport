@@ -4,6 +4,7 @@ import { copyText } from "@/lib/copy-text";
 import { isInAppBrowser } from "@/lib/in-app-browser";
 import { openExternal } from "@/lib/open-external";
 import { shareLink } from "@/lib/share";
+import { trackShare } from "@/lib/track-share";
 import { trackTranslationCompleted } from "@/lib/analytics-events";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -870,6 +871,8 @@ export function TranslatorCard({
   async function shareInAppBrowser(text: string) {
     const url = shareUrl || window.location.href;
     const outcome = await shareLink({ title: translator.name, text, url });
+    if (outcome === "shared") trackShare(translator.slug, "share_sheet");
+    if (outcome === "copied") trackShare(translator.slug, "copy_link");
     if (outcome === "copied") {
       toast({
         title: "Link copied",
@@ -909,6 +912,7 @@ export function TranslatorCard({
     intentUrl.searchParams.set("media", mediaUrl);
     intentUrl.searchParams.set("description", description);
 
+    trackShare(translator.slug, "pinterest_page");
     openExternal(intentUrl.toString());
   }
 
@@ -924,15 +928,19 @@ export function TranslatorCard({
       window.matchMedia?.("(pointer: coarse)").matches
     ) {
       beginShare(
-        () =>
-          shareLink({
+        async () => {
+          const outcome = await shareLink({
             title: translator.name,
             text: truncateShareText(
               `${translator.name}: ${outputText}`,
               RESULT_PIN_DESCRIPTION_MAX,
             ),
             url: pageUrl.toString(),
-          }),
+          });
+          if (outcome === "shared") trackShare(translator.slug, "share_sheet");
+          if (outcome === "copied") trackShare(translator.slug, "copy_link");
+          return outcome;
+        },
         "sheet",
       );
       return;
@@ -951,6 +959,7 @@ export function TranslatorCard({
         RESULT_PIN_DESCRIPTION_MAX,
       ),
     );
+    trackShare(translator.slug, "pinterest_gate");
     beginShare(() => openExternal(intentUrl.toString()));
   }
 
@@ -965,6 +974,7 @@ export function TranslatorCard({
     intentUrl.searchParams.set("media", mediaUrl);
     intentUrl.searchParams.set("description", description);
 
+    trackShare(translator.slug, "pinterest_result");
     openExternal(intentUrl.toString());
   }
 
