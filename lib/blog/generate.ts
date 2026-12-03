@@ -55,7 +55,8 @@ export function buildBlogSystemPrompt() {
     "- Put the primary keyword in the SEO title, in the first 120 words of the intro and in at least one H2. Use it sparingly after that. Never stuff keywords.",
     "- seoTitle is 25 to 62 characters. seoDescription is 90 to 158 characters and promises something specific.",
     "- Open with a direct answer to the query in the intro, then expand. Use 5 to 8 H2 sections with descriptive headings. Use H3 only inside an H2.",
-    "- Length: 1300 to 1900 words of body text, not counting the FAQ.",
+    "- Length: 1500 to 2000 words of body text, not counting the FAQ. Articles under 1300 words are rejected, so plan for it: every H2 section needs at least 200 words, built from two or three full paragraphs plus a list or examples block.",
+    "- Put the primary keyword, or its two most important words, in at least one H2 heading.",
     "",
     "Quality bar:",
     "- Be specific. Concrete examples, named situations, real phrasing. No vague filler, no throat-clearing, no summary that repeats the article.",
@@ -230,7 +231,7 @@ export async function generateBlogDraft(
   let lastDiagnostics: BlogQualityDiagnostic[] = [];
   let model = "";
 
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
     const response = await provider({ systemPrompt: system, userPrompt: buildBlogUserPrompt(request, repair) });
     model = response.model;
     let candidate: GeneratedBlogPost;
@@ -248,7 +249,7 @@ export async function generateBlogDraft(
     repair = quality.diagnostics;
   }
   throw new BlogGenerationError(
-    `Draft failed the quality gate: ${lastDiagnostics.map((item) => (item.code === "SCHEMA_INVALID" ? `${item.code} (${item.message.slice(0, 160)})` : item.code)).join(", ")}`,
+    `Draft failed the quality gate: ${lastDiagnostics.map((item) => (["SCHEMA_INVALID", "THIN_CONTENT", "TOO_LONG"].includes(item.code) ? `${item.code} (${item.message.slice(0, 120)})` : item.code)).join(", ")}`,
     lastDiagnostics,
   );
 }
