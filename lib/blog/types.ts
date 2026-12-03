@@ -7,21 +7,21 @@ export const MAX_BLOG_BLOCKS = 40;
 
 export const blogListItemSchema = z
   .object({ text: text(400), note: text(500).optional() })
-  .strict();
+  .strip();
 
 export const blogExampleSchema = z
   .object({ before: text(400), after: text(500), why: text(500).optional() })
-  .strict();
+  .strip();
 
 export const blogBlockSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("INTRO"), text: text(1200) }).strict(),
-  z.object({ type: z.literal("PARAGRAPH"), text: text(1800) }).strict(),
+  z.object({ type: z.literal("INTRO"), text: text(1200) }).strip(),
+  z.object({ type: z.literal("PARAGRAPH"), text: text(1800) }).strip(),
   z
     .object({ type: z.literal("HEADING"), level: z.union([z.literal(2), z.literal(3)]), text: text(160) })
-    .strict(),
-  z.object({ type: z.literal("LIST"), ordered: z.boolean().default(false), items: z.array(blogListItemSchema).min(2).max(25) }).strict(),
-  z.object({ type: z.literal("EXAMPLES"), items: z.array(blogExampleSchema).min(2).max(12) }).strict(),
-  z.object({ type: z.literal("CALLOUT"), heading: text(120).optional(), text: text(800) }).strict(),
+    .strip(),
+  z.object({ type: z.literal("LIST"), ordered: z.boolean().default(false), items: z.array(blogListItemSchema).min(2).max(25) }).strip(),
+  z.object({ type: z.literal("EXAMPLES"), items: z.array(blogExampleSchema).min(2).max(12) }).strip(),
+  z.object({ type: z.literal("CALLOUT"), heading: text(120).optional(), text: text(800) }).strip(),
   z
     .object({
       type: z.literal("TRANSLATOR_CTA"),
@@ -30,7 +30,7 @@ export const blogBlockSchema = z.discriminatedUnion("type", [
       body: text(400),
       buttonLabel: text(60),
     })
-    .strict(),
+    .strip(),
   z
     .object({
       type: z.literal("EMBEDDED_TRANSLATOR"),
@@ -38,12 +38,12 @@ export const blogBlockSchema = z.discriminatedUnion("type", [
       heading: text(140),
       helperText: text(300),
     })
-    .strict(),
+    .strip(),
 ]);
 
 export type BlogBlock = z.infer<typeof blogBlockSchema>;
 
-export const blogFaqSchema = z.object({ question: text(200), answer: text(900) }).strict();
+export const blogFaqSchema = z.object({ question: text(200), answer: text(900) }).strip();
 
 /** What the model must return. Everything else on a post is added by the server. */
 export const generatedBlogPostSchema = z
@@ -58,7 +58,7 @@ export const generatedBlogPostSchema = z
     blocks: z.array(blogBlockSchema).min(6).max(MAX_BLOG_BLOCKS),
     faq: z.array(blogFaqSchema).min(3).max(8),
   })
-  .strict();
+  .strip();
 
 export type GeneratedBlogPost = z.infer<typeof generatedBlogPostSchema>;
 
