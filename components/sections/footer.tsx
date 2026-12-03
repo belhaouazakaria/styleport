@@ -39,6 +39,11 @@ export function Footer({ platformName }: FooterProps) {
                 </Link>
               </li>
               <li>
+                <Link href="/blog" className="text-white/80 transition hover:text-brand-300">
+                  Blog
+                </Link>
+              </li>
+              <li>
                 <Link href="/about" className="text-white/80 transition hover:text-brand-300">
                   About SayTwist
                 </Link>

@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 
+import { getIndexableBlogSlugsForSitemap } from "@/lib/blog/data";
 import { getIndexableIdeaSlugsForSitemap } from "@/lib/data/ideas";
 import { getIndexableTranslatorSlugsForSitemap } from "@/lib/data/translators";
 import { getAppBaseUrl } from "@/lib/env";
@@ -25,10 +26,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   > = [];
   let ideas: Awaited<ReturnType<typeof getIndexableIdeaSlugsForSitemap>> = [];
 
-  const [translatorResult, ideaResult] = await Promise.allSettled([
+  const [translatorResult, ideaResult, blogResult] = await Promise.allSettled([
     getIndexableTranslatorSlugsForSitemap(),
     getIndexableIdeaSlugsForSitemap(),
+    getIndexableBlogSlugsForSitemap(),
   ]);
+  const blogPosts = blogResult.status === "fulfilled" ? blogResult.value : [];
 
   if (translatorResult.status === "fulfilled") {
     translators = translatorResult.value;
@@ -78,5 +81,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     lastModified: idea.updatedAt,
   }));
 
-  return [...staticEntries, ...ideaHubEntry, ...translatorEntries, ...ideaEntries];
+  const blogEntries: MetadataRoute.Sitemap = blogPosts.length
+    ? [
+        { url: `${base}/blog`, changeFrequency: "weekly", priority: 0.7, lastModified: blogPosts[0].updatedAt },
+        ...blogPosts.map((post) => ({
+          url: `${base}/blog/${post.slug}`,
+          changeFrequency: "monthly" as const,
+          priority: 0.7,
+          lastModified: post.updatedAt,
+        })),
+      ]
+    : [];
+
+  return [...staticEntries, ...ideaHubEntry, ...translatorEntries, ...ideaEntries, ...blogEntries];
 }
