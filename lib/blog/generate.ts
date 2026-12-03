@@ -103,7 +103,7 @@ function bounded(value: string, max: number) {
   return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
-export function buildBlogUserPrompt(request: BlogGenerationRequest, repair?: BlogQualityDiagnostic[]) {
+export function buildBlogUserPrompt(request: BlogGenerationRequest, repair?: BlogQualityDiagnostic[], previousDraft?: string) {
   const brief = {
     topic: bounded(request.keyword, 140),
     format: INTENT_GUIDE[request.intent],
@@ -127,6 +127,9 @@ export function buildBlogUserPrompt(request: BlogGenerationRequest, repair?: Blo
           .slice(0, 12)
           .map((item) => `- ${item.code}: ${bounded(item.message, 200)}`)
           .join("\n")}`
+      : "",
+    repair?.some((item) => item.code === "THIN_CONTENT") && previousDraft
+      ? `Your previous draft is below. It is too short. Return the full article again with every section expanded: add concrete detail, more paragraphs per section, more before/after examples and practical tips, until it clears the minimum with room to spare. Keep what is good and keep it accurate.\n${previousDraft}`
       : "",
     "Required JSON shape:",
     JSON.stringify(OUTPUT_SHAPE),
@@ -228,11 +231,12 @@ export async function generateBlogDraft(
   const system = buildBlogSystemPrompt();
   const taken = new Set(context.existing.map((item) => item.slug));
   let repair: BlogQualityDiagnostic[] | undefined;
+  let previousDraft: string | undefined;
   let lastDiagnostics: BlogQualityDiagnostic[] = [];
   let model = "";
 
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    const response = await provider({ systemPrompt: system, userPrompt: buildBlogUserPrompt(request, repair) });
+    const response = await provider({ systemPrompt: system, userPrompt: buildBlogUserPrompt(request, repair, previousDraft) });
     model = response.model;
     let candidate: GeneratedBlogPost;
     try {
@@ -247,6 +251,7 @@ export async function generateBlogDraft(
     if (quality.valid) return { post: candidate, wordCount: quality.wordCount, model, attempts: attempt };
     lastDiagnostics = quality.diagnostics;
     repair = quality.diagnostics;
+    previousDraft = JSON.stringify(candidate).slice(0, 30_000);
   }
   throw new BlogGenerationError(
     `Draft failed the quality gate: ${lastDiagnostics.map((item) => (["SCHEMA_INVALID", "THIN_CONTENT", "TOO_LONG"].includes(item.code) ? `${item.code} (${item.message.slice(0, 120)})` : item.code)).join(", ")}`,
