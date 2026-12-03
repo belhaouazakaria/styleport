@@ -162,3 +162,20 @@ describe("generated post schema", () => {
     expect(parsed).toEqual({ type: "PARAGRAPH", text: "Hello there." });
   });
 });
+
+describe("pruneInvalidParts", () => {
+  it("drops an empty block and empty optional fields but keeps the rest", async () => {
+    const { pruneInvalidParts } = await import("@/lib/blog/generate");
+    const out = pruneInvalidParts({
+      blocks: [
+        { type: "PARAGRAPH", text: "Real text." },
+        { type: "PARAGRAPH", text: "" },
+        { type: "LIST", ordered: false, items: [{ text: "a", note: "" }, { text: "b" }] },
+      ],
+      faq: [{ question: "Q?", answer: "A." }, { question: "", answer: "x" }],
+    }) as { blocks: unknown[]; faq: unknown[] };
+    expect(out.blocks).toHaveLength(2);
+    expect(out.faq).toHaveLength(1);
+    expect(JSON.stringify(out.blocks[1])).not.toContain('"note"');
+  });
+});
