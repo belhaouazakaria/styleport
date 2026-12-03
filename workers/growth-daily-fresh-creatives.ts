@@ -18,6 +18,7 @@ import { CREATIVE_LAB_VERSION } from "@/lib/growth/creative/constants";
 import { dispatchGrowthJob } from "@/lib/growth/handlers";
 import { claimGrowthJobs, completeGrowthJob, failGrowthJob, markGrowthJobRunning } from "@/lib/growth/jobs";
 import { countBlockingGrowthJobs } from "@/lib/growth/operations/approved-publication-queue";
+import { reasonCode, waitForIdle } from "@/lib/growth/operations/idle-wait";
 import { planDailyFreshCreatives } from "@/lib/growth/operations/daily-fresh-creative-plan";
 import { DEFAULT_DAILY_CADENCE_POLICY } from "@/lib/growth/portfolio/daily-cadence";
 import { readDailyRotation } from "@/lib/growth/portfolio/daily-rotation-store";
@@ -72,17 +73,35 @@ export function assertDailyFreshRuntime(
   return { sha, day, mode };
 }
 
-async function requireIdle(excludeJobId?: string) {
+async function isGrowthIdle(excludeJobId?: string) {
   const [settings, blockers] = await Promise.all([
     prisma.growthSettings.findUnique({ where: { id: "global" },
       select: { enabled: true, attributionEnabled: true,
         workerActivationExpiresAt: true } }),
     countBlockingGrowthJobs(prisma, excludeJobId ? [excludeJobId] : []),
   ]);
-  if (!settings || settings.enabled || settings.attributionEnabled ||
-      settings.workerActivationExpiresAt !== null || blockers !== 0) {
-    throw Error("FRESH_GROWTH_NOT_IDLE");
-  }
+  return Boolean(settings) && !settings!.enabled && !settings!.attributionEnabled &&
+    settings!.workerActivationExpiresAt === null && blockers === 0;
+}
+
+/** Waits briefly for hourly analytics jobs to finish instead of failing the day's creation. */
+async function requireIdle(excludeJobId?: string) {
+  if (!(await waitForIdle(() => isGrowthIdle(excludeJobId)))) throw Error("FRESH_GROWTH_NOT_IDLE");
+}
+
+/** Takes the single worker lease, retrying if another short job grabbed it first. */
+async function admitLease(deadline: Date, excludeJobId?: string) {
+  const admitted = await waitForIdle(async () => {
+    if (!(await isGrowthIdle(excludeJobId))) return false;
+    const result = await prisma.growthSettings.updateMany({
+      where: { id: "global", enabled: false, attributionEnabled: false,
+        workerActivationExpiresAt: null },
+      data: { enabled: true, workerActivationExpiresAt: deadline,
+        configVersion: { increment: 1 } },
+    });
+    return result.count === 1;
+  });
+  if (!admitted) throw Error("FRESH_LEASE_RACE");
 }
 
 async function buildBatch(day: string, now = new Date()) {
@@ -185,13 +204,7 @@ async function createOne(target: { id: string; slug: string; conversionId?: stri
   const deadline = new Date(Date.now() + LEASE_MS);
   let leased = false;
   try {
-    const admitted = await prisma.growthSettings.updateMany({
-      where: { id: "global", enabled: false, attributionEnabled: false,
-        workerActivationExpiresAt: null },
-      data: { enabled: true, workerActivationExpiresAt: deadline,
-        configVersion: { increment: 1 } },
-    });
-    if (admitted.count !== 1) throw Error("FRESH_LEASE_RACE");
+    await admitLease(deadline, jobId);
     leased = true;
     const workerId = "growth-fresh-v1:" + jobId;
     const jobs = await claimGrowthJobs({
@@ -247,11 +260,7 @@ export function selectDailyFreshTargetsForMode<T>(targets: T[], mode: string): T
 async function createOneSource() {
   await requireIdle();
   const deadline = new Date(Date.now() + LEASE_MS);
-  const admitted = await prisma.growthSettings.updateMany({
-    where: { id: "global", enabled: false, attributionEnabled: false, workerActivationExpiresAt: null },
-    data: { enabled: true, workerActivationExpiresAt: deadline, configVersion: { increment: 1 } },
-  });
-  if (admitted.count !== 1) throw Error("FRESH_LEASE_RACE");
+  await admitLease(deadline);
   try {
     return await prepareDailySourceCreativeDrafts(new Date(), true);
   } finally {
@@ -323,9 +332,10 @@ async function main() {
     console.log("GROWTH_DAILY_FRESH_AI_CALLS=" + result.aiCalls);
     console.log("GROWTH_DAILY_FRESH_PINS_PUBLISHED=" + result.pinsPublished);
     console.log("GROWTH_DAILY_FRESH_GROWTH=OFF");
-  } catch {
+  } catch (error) {
     console.error("GROWTH_DAILY_FRESH=BLOCKED");
     console.error("GROWTH_DAILY_FRESH_STAGE=" + stage);
+    console.error("GROWTH_DAILY_FRESH_REASON=" + reasonCode(error));
     process.exitCode = 1;
   } finally {
     await prisma.$disconnect().catch(() => { process.exitCode = 1; });

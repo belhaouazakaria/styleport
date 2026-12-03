@@ -99,6 +99,19 @@ export async function updateTopic(id: string, patch: Partial<BlogTopic>) {
   }));
 }
 
+/** Gives topics that failed on a since-fixed bug another full set of attempts. */
+export async function requeueFailedTopics() {
+  return mutateBlogTopics((topics) => {
+    let count = 0;
+    const next = topics.map((topic) => {
+      if (topic.status !== "FAILED") return topic;
+      count += 1;
+      return { ...topic, status: "PLANNED" as const, attempts: 0, lastError: null, updatedAt: new Date().toISOString() };
+    });
+    return { topics: next, result: count };
+  });
+}
+
 export async function skipTopic(id: string) {
   await updateTopic(id, { status: "SKIPPED" });
 }

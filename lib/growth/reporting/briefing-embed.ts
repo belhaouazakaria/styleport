@@ -1,3 +1,4 @@
+import { formatNewTranslatorsField } from "@/lib/growth/reporting/new-translators";
 import { formatBlogReportField } from "@/lib/blog/report-format";
 import { nextAction, percentChange, type BriefingData } from "@/lib/growth/reporting/briefing";
 
@@ -127,6 +128,8 @@ export function briefingEmbed(data: BriefingData, reportUrl: string): DiscordBri
   if (pages) fields.push({ name: "🔥 Top pages", value: pages, inline: true });
   if (queries) fields.push({ name: "💬 Top searches (7 days)", value: queries, inline: true });
   fields.push({ name: "🛠️ Growth activity", value: ops, inline: false });
+  const created = data.newTranslators ? formatNewTranslatorsField(data.newTranslators) : "";
+  if (created) fields.push({ name: "🆕 New translator", value: created, inline: false });
   const blog = data.blog ? formatBlogReportField(data.blog) : "";
   if (blog) fields.push({ name: "📝 Blog", value: blog, inline: false });
   if (next) fields.push({ name: "👉 Next move", value: next, inline: false });

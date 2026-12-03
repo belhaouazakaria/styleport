@@ -84,7 +84,7 @@ const child = spawnSync(
     cwd: APP,
     encoding: "utf8",
     timeout: 1_080_000,
-    maxBuffer: 4096,
+    maxBuffer: 65536,
     env: {
       NODE_ENV: "production",
       HOME: "/home/saytwist",
@@ -110,5 +110,10 @@ const child = spawnSync(
     },
   },
 );
-if (child.error || child.status !== 0) fail();
+if (child.error || child.status !== 0) {
+  for (const line of String(child.stderr || "").split("\n")) {
+    if (/^MANUAL_GAP_FILL_REASON=[A-Z0-9_]{1,80}$/.test(line)) process.stderr.write(line + "\n");
+  }
+  fail();
+}
 process.stdout.write("MANUAL_GAP_FILL_COMPLETED\n");
