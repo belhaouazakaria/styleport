@@ -154,3 +154,11 @@ describe("report field", () => {
     expect(formatBlogReportField({ enabled: false, perWeek: 3, queued: 0, publishedLast7Days: 0, recent: [], needsIndexing: [] })).toBe("");
   });
 });
+
+describe("generated post schema", () => {
+  it("drops unknown keys the model adds instead of failing the draft", async () => {
+    const { blogBlockSchema } = await import("@/lib/blog/types");
+    const parsed = blogBlockSchema.parse({ type: "PARAGRAPH", text: "Hello there.", note: "extra" });
+    expect(parsed).toEqual({ type: "PARAGRAPH", text: "Hello there." });
+  });
+});
