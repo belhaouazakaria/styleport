@@ -421,9 +421,9 @@ hold_growth_timers() {
   step "growth-timer-hold"
   ensure_command_exists sudo
   # Several Growth services run for a few seconds every minute or two. The coordinator
-  # refuses to hold timers while any is active, and does so before it records any state,
+  # refuses to hold timers while any is active (sometimes after it has already recorded a hold),
   # so waiting a few seconds and asking again is safe. Any other refusal is final.
-  local attempt output max_attempts=10
+  local attempt output max_attempts=10 saw_active=0
   for attempt in $(seq 1 "$max_attempts"); do
     if output="$(sudo -n "$GROWTH_TIMER_COORDINATOR" hold "$RELEASE_SHA" 2>&1)"; then
       printf '%s\n' "$output"
@@ -432,14 +432,27 @@ hold_growth_timers() {
       return
     fi
     printf '%s\n' "$output"
+    # A service can start between the coordinator's first check and the point where it has
+    # disabled the timers. It then leaves a FAILED_HELD record behind, so release that
+    # record (timers go back exactly as they were) before asking again.
+    if [[ "$output" == *"BLOCKED RECOVERY_STATE_EXISTS"* && "$saw_active" == "1" && "$attempt" -lt "$max_attempts" ]]; then
+      if sudo -n "$GROWTH_TIMER_COORDINATOR" recover "$OLD_RELEASE_SHA"; then
+        log "Released the previous attempt's timer hold; asking again."
+      else
+        log "Previous hold could not be released yet (attempt $attempt of $max_attempts); retrying in 12 seconds."
+        sleep 12
+      fi
+      continue
+    fi
     if [[ "$output" == *"GROWTH_DEPLOY_COORDINATOR=BLOCKED GROWTH_SERVICE_ACTIVE"* ]]; then
+      saw_active=1
       if [[ "$attempt" -lt "$max_attempts" ]]; then
         log "A Growth service is running right now (attempt $attempt of $max_attempts); retrying in 12 seconds."
         sleep 12
         continue
       fi
-      # Nothing was changed, so there is nothing to recover.
-      fail "A Growth service stayed active for the whole retry window; no timers were held."
+      GROWTH_TIMER_COORDINATOR_STARTED=1
+      fail "A Growth service stayed active for the whole retry window."
     fi
     GROWTH_TIMER_COORDINATOR_STARTED=1
     fail "Could not safely hold the Growth timers for the exact release."
