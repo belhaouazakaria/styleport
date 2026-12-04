@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   }
   try {
     // Ignore made-up slugs so the stats only ever contain real translators.
-    if ((await prisma.translator.count({ where: { slug } })) > 0) await recordShareEvent({ slug, method: body.method });
+    if ((await prisma.translator.count({ where: { slug } })) > 0) await recordShareEvent({ slug, method: body.method, host: request.headers.get("x-forwarded-host") || request.headers.get("host") });
     return apiOk({});
   } catch {
     return apiOk({});
