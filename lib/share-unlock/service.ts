@@ -71,13 +71,16 @@ export async function confirmShare(input: { nonce: string; awaySeconds: number; 
 export async function getShareUnlockStats(now = new Date()) {
   const nowMs = now.getTime();
   const startedSince = (ms: number) =>
-    prisma.appSetting.count({ where: { key: { gte: `${SHARE_KEY_PREFIX}${pad(nowMs - ms)}`, lt: `${SHARE_KEY_PREFIX}~` } } });
+    prisma.appSetting.count({ where: { key: { gte: `${SHARE_KEY_PREFIX}${pad(nowMs - ms)}`, lt: `${SHARE_KEY_PREFIX}${pad(nowMs + 86_400_000)}` } } });
   const confirmedSince = (ms: number) =>
     prisma.appSetting.count({
       where: { key: { startsWith: SHARE_KEY_PREFIX }, value: { path: ["confirmedAtMs"], gte: nowMs - ms } },
     });
   const DAY = 86_400_000;
-  const [startedDay, startedWeek, startedMonth, confirmedDay, confirmedWeek, confirmedMonth, confirmedAll, recent] = await Promise.all([
+  const sinceMidnight = nowMs - Math.floor(nowMs / 86_400_000) * 86_400_000;
+  const [startedToday, confirmedToday, startedDay, startedWeek, startedMonth, confirmedDay, confirmedWeek, confirmedMonth, confirmedAll, recent] = await Promise.all([
+    startedSince(sinceMidnight),
+    confirmedSince(sinceMidnight),
     startedSince(DAY),
     startedSince(7 * DAY),
     startedSince(30 * DAY),
@@ -97,6 +100,7 @@ export async function getShareUnlockStats(now = new Date()) {
     if (slug) bySlug.set(slug, (bySlug.get(slug) ?? 0) + 1);
   }
   return {
+    today: { started: startedToday, confirmed: confirmedToday },
     day: { started: startedDay, confirmed: confirmedDay },
     week: { started: startedWeek, confirmed: confirmedWeek },
     month: { started: startedMonth, confirmed: confirmedMonth },

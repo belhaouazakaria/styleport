@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RefreshCcw, Upload, X } from "lucide-react";
 
@@ -590,6 +591,13 @@ export function SettingsForm({
               />
               Ask visitors to share on Pinterest to reveal some results
             </label>
+            <p className="text-xs text-muted-ink">
+              These are only the controls. Share numbers (today, this week, by option and by site) are on the{" "}
+              <Link href="/admin/shares" className="font-semibold text-brand-600 hover:underline">
+                Shares page
+              </Link>
+              .
+            </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-sm">
                 <span className="font-medium text-muted-ink">Free results before each locked one</span>

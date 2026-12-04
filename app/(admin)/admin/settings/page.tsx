@@ -4,13 +4,11 @@ import { getAppSettings } from "@/lib/settings";
 import { prisma } from "@/lib/prisma";
 import { getAvailableModels } from "@/lib/model-catalog";
 import { getAutoFeaturedSummary } from "@/lib/data/translators";
-import { ShareUnlockStats } from "@/components/admin/share-unlock-stats";
-import { getShareUnlockStats } from "@/lib/share-unlock/service";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminSettingsPage() {
-  const [settings, translators, modelOptions, autoFeatured, shareStats] = await Promise.all([
+  const [settings, translators, modelOptions, autoFeatured] = await Promise.all([
     getAppSettings(),
     prisma.translator.findMany({
       where: { archivedAt: null },
@@ -24,14 +22,12 @@ export default async function AdminSettingsPage() {
     }),
     getAvailableModels(),
     getAutoFeaturedSummary(),
-    getShareUnlockStats(),
   ]);
 
   return (
     <>
       <AdminTopbar title="Settings" subtitle="Control global brand, discovery, model, monetization, and head-code defaults." />
       <main className="p-4 sm:p-6">
-        <ShareUnlockStats stats={shareStats} />
         <SettingsForm
           initial={settings}
           translators={translators}
