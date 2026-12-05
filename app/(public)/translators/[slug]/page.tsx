@@ -28,7 +28,11 @@ import { buildTranslatorJsonLd } from "@/lib/seo/structured-data";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ rp?: string | string[] }>;
 }
+
+/** A visitor's shared result pin (made by /api/pinterest/result-image) used as the link preview. */
+const RESULT_PIN_FILE = /^rp-[a-z0-9]+-[a-f0-9]{12}\.png$/;
 
 export const dynamic = "force-dynamic";
 
@@ -45,8 +49,10 @@ function deriveUseCaseTitle(content: string, index: number) {
   return words.length > 4 ? `${label}…` : label;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { slug } = await params;
+  const rpParam = (await searchParams)?.rp;
+  const resultPin = typeof rpParam === "string" && RESULT_PIN_FILE.test(rpParam) ? rpParam : null;
   const translator = await loadPublicTranslatorBySlug(slug);
 
   if (!translator) {
@@ -67,7 +73,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const title = buildTranslatorTitle({ seoTitle: pageBlocks?.seo?.title || translator.seoTitle, name: translator.name, brand: platformName });
   const translatorUrl = new URL(`/translators/${translator.slug}`, baseUrl).toString();
   const fallbackImageUrl = new URL("/og-image.png", baseUrl).toString();
-  const imageUrl = translator.shareImagePath
+  const translatorImageUrl = translator.shareImagePath
     ? /^https?:\/\//i.test(translator.shareImagePath)
       ? translator.shareImagePath
       : new URL(
@@ -77,6 +83,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
           baseUrl,
         ).toString()
     : fallbackImageUrl;
+  const imageUrl = resultPin
+    ? new URL(`/generated/result-pins-temp/${resultPin}`, baseUrl).toString()
+    : translatorImageUrl;
 
   return {
     title: { absolute: title },
@@ -92,8 +101,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       images: [
         {
           url: imageUrl,
-          width: 1200,
-          height: 630,
+          width: resultPin ? 1000 : 1200,
+          height: resultPin ? 1500 : 630,
           alt: `${translator.name} | ${platformName}`,
         },
       ],
@@ -105,7 +114,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       images: [imageUrl],
     },
     robots: {
-      index: translator.indexingEligibility.newVersionIndexable,
+      index: resultPin ? false : translator.indexingEligibility.newVersionIndexable,
       follow: true,
     },
   };

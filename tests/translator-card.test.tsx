@@ -419,7 +419,7 @@ describe("TranslatorCard", () => {
     await waitFor(() => expect(screen.getByLabelText("Output text")).toHaveValue("Most splendid greetings"));
 
     await user.click(screen.getAllByRole("button", { name: /^translate$/i })[0]);
-    const share = await screen.findByRole("button", { name: /share on pinterest to reveal/i });
+    const share = await screen.findByRole("button", { name: /reveal|unblur|feed the hamster|pin it/i });
     expect(screen.getByLabelText("Output text", { selector: "textarea" })).not.toHaveValue("Most splendid greetings");
 
     await user.click(share);
@@ -469,13 +469,45 @@ describe("TranslatorCard", () => {
     await user.click(screen.getAllByRole("button", { name: /^translate$/i })[0]);
     await waitFor(() => expect(screen.getByLabelText("Output text")).toHaveValue("Most splendid greetings"));
     await user.click(screen.getAllByRole("button", { name: /^translate$/i })[0]);
-    await user.click(await screen.findByRole("button", { name: /share on pinterest to reveal/i }));
+    await user.click(await screen.findByRole("button", { name: /reveal|unblur|feed the hamster|pin it/i }));
 
     expect(share).toHaveBeenCalledTimes(1);
     expect(share.mock.calls[0][0].url).toContain("utm_medium=user_share");
     expect(openSpy).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByRole("button", { name: /share on pinterest to reveal/i })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /reveal|unblur|feed the hamster|pin it/i })).toBeEnabled());
     expect(screen.getByLabelText("Output text")).not.toHaveValue("Most splendid greetings");
+    Object.assign(navigator, { share: undefined });
+    Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: undefined });
+  });
+
+  it("on a phone, Share translator opens the share sheet with this page's link instead of a blank Pinterest tab", async () => {
+    const user = userEvent.setup();
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { share });
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) =>
+        ({ matches: query.includes("coarse"), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), onchange: null, dispatchEvent: vi.fn() }) as unknown as MediaQueryList,
+    });
+    const openSpy = vi.spyOn(window, "open").mockReturnValue({} as Window);
+    openSpy.mockClear();
+    fetchMock.mockImplementation(async () => ({ ok: true, json: async () => ({ ok: true, result: "Hi" }) }));
+    render(
+      <ToastProvider>
+        <TranslatorCard translator={translator} />
+      </ToastProvider>,
+    );
+    await user.type(screen.getByRole("textbox", { name: /input/i }), "hello");
+    await user.click(screen.getAllByRole("button", { name: /^translate$/i })[0]);
+    await waitFor(() => expect(screen.getByLabelText("Output text")).toHaveValue("Hi"));
+    await user.click(screen.getAllByRole("button", { name: /share translator/i })[0]);
+
+    expect(share).toHaveBeenCalledTimes(1);
+    const url = new URL(share.mock.calls[0][0].url);
+    expect(url.pathname).toBe(window.location.pathname);
+    expect(url.searchParams.get("utm_campaign")).toBe("translator_share");
+    expect(openSpy).not.toHaveBeenCalled();
     Object.assign(navigator, { share: undefined });
     Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: undefined });
   });
