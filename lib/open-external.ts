@@ -6,7 +6,8 @@ import { isInAppBrowser } from "@/lib/in-app-browser";
  * a same-tab fallback if the browser blocked it.
  */
 export function openExternal(url: string) {
-  if (isInAppBrowser()) {
+  // A new tab on a phone is left blank while the Pinterest app takes over.
+  if (isInAppBrowser() || window.matchMedia?.("(pointer: coarse)").matches) {
     window.location.assign(url);
     return;
   }

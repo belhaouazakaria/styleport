@@ -3,8 +3,9 @@
 import { copyText } from "@/lib/copy-text";
 import { isInAppBrowser } from "@/lib/in-app-browser";
 import { openExternal } from "@/lib/open-external";
-import { shareLink } from "@/lib/share";
-import { trackShare } from "@/lib/track-share";
+import { buildGateCopy } from "@/lib/share-copy";
+import { canUseShareSheet, shareLink } from "@/lib/share";
+import { trackShare, trackShareAfterTrip } from "@/lib/track-share";
 import { trackTranslationCompleted } from "@/lib/analytics-events";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -786,8 +787,10 @@ export function TranslatorCard({
         inputLength: sourceText.length,
       });
       recordTranslation();
-      if (registerFreshResult(payload.result)) {
-        // Prepare the pin image now so the share tap can open Pinterest at once.
+      const locked = registerFreshResult(payload.result);
+      // Prepare the pin image now so the share tap can open Pinterest at once
+      // (phones need the tap itself to open the share sheet).
+      if (locked || canUseShareSheet()) {
         void prepareResultPin({
           sourceText,
           translatedText: payload.result,
@@ -878,8 +881,48 @@ export function TranslatorCard({
   }
 
   async function shareInAppBrowser(text: string) {
-    const url = currentPageUrl(shareUrl);
-    const outcome = await shareLink({ title: translator.name, text, url });
+    await shareLinkAndTrack({
+      title: translator.name,
+      text,
+      url: sharePageUrl("user_share", "translator_share"),
+    });
+  }
+
+  /** Page link to share: this host and translator, with the result pin as its preview image when there is one. */
+  function sharePageUrl(medium: string, campaign: string, mediaUrl?: string | null) {
+    const url = new URL(currentPageUrl(shareUrl));
+    url.searchParams.set("utm_source", "pinterest");
+    url.searchParams.set("utm_medium", medium);
+    url.searchParams.set("utm_campaign", campaign);
+    const pin = mediaUrl?.match(/\/(rp-[a-z0-9]+-[a-f0-9]{12}\.png)$/)?.[1];
+    if (pin) url.searchParams.set("rp", pin);
+    return url.toString();
+  }
+
+  function handlePinterestShare() {
+    // Pinterest's own in-app browser cannot open Pinterest's pin-creation page,
+    // so use the phone's share sheet (or copy the link) there instead.
+    const description = `${translator.name} — ${translator.shortDescription}`;
+    if (typeof window !== "undefined" && (isInAppBrowser() || canUseShareSheet())) {
+      void shareLinkAndTrack({
+        title: translator.name,
+        text: description,
+        url: sharePageUrl("user_share", "translator_share"),
+      });
+      return;
+    }
+    const mediaUrl = `${window.location.origin}/translators/${translator.slug}/pin-image`;
+    const intentUrl = new URL("https://www.pinterest.com/pin/create/button/");
+    intentUrl.searchParams.set("url", sharePageUrl("user_share", "translator_share"));
+    intentUrl.searchParams.set("media", mediaUrl);
+    intentUrl.searchParams.set("description", description);
+
+    trackShareAfterTrip(translator.slug, "pinterest_page");
+    openExternal(intentUrl.toString());
+  }
+
+  async function shareLinkAndTrack(data: { title: string; text: string; url: string }) {
+    const outcome = await shareLink(data);
     if (outcome === "shared") trackShare(translator.slug, "share_sheet");
     if (outcome === "copied") trackShare(translator.slug, "copy_link");
     if (outcome === "copied") {
@@ -894,60 +937,20 @@ export function TranslatorCard({
         variant: "error",
       });
     }
-  }
-
-  function handlePinterestShare() {
-    // Pinterest's own in-app browser cannot open Pinterest's pin-creation page,
-    // so use the phone's share sheet (or copy the link) there instead.
-    if (typeof window !== "undefined" && isInAppBrowser()) {
-      void shareInAppBrowser(`${translator.name} — ${translator.shortDescription}`);
-      return;
-    }
-    const pageUrl = currentPageUrl(shareUrl);
-    const mediaUrl =
-      (typeof window !== "undefined"
-        ? `${window.location.origin}/translators/${translator.slug}/pin-image`
-        : "");
-
-    if (!pageUrl || !mediaUrl) {
-      return;
-    }
-
-    const description = `${translator.name} — ${translator.shortDescription}`;
-    const intentUrl = new URL("https://www.pinterest.com/pin/create/button/");
-    intentUrl.searchParams.set("url", pageUrl);
-    intentUrl.searchParams.set("media", mediaUrl);
-    intentUrl.searchParams.set("description", description);
-
-    trackShare(translator.slug, "pinterest_page");
-    openExternal(intentUrl.toString());
+    return outcome;
   }
 
   function handleGateShare() {
-    const pageUrl = new URL(currentPageUrl(shareUrl));
-    pageUrl.searchParams.set("utm_source", "pinterest");
-    pageUrl.searchParams.set("utm_medium", "user_share");
-    pageUrl.searchParams.set("utm_campaign", "share_unlock");
+    const pageUrl = sharePageUrl("user_share", "share_unlock", resultPinMediaUrl);
+    const text = truncateShareText(
+      `${translator.name}: ${outputText}`,
+      RESULT_PIN_DESCRIPTION_MAX,
+    );
     // Phones: Pinterest's own pin-creation link only opens the app's home screen,
     // so use the share sheet, which hands the page to the Pinterest app properly.
-    if (
-      typeof navigator.share === "function" &&
-      window.matchMedia?.("(pointer: coarse)").matches
-    ) {
+    if (canUseShareSheet()) {
       beginShare(
-        async () => {
-          const outcome = await shareLink({
-            title: translator.name,
-            text: truncateShareText(
-              `${translator.name}: ${outputText}`,
-              RESULT_PIN_DESCRIPTION_MAX,
-            ),
-            url: pageUrl.toString(),
-          });
-          if (outcome === "shared") trackShare(translator.slug, "share_sheet");
-          if (outcome === "copied") trackShare(translator.slug, "copy_link");
-          return outcome;
-        },
+        () => shareLinkAndTrack({ title: translator.name, text, url: pageUrl }),
         "sheet",
       );
       return;
@@ -956,31 +959,32 @@ export function TranslatorCard({
       resultPinMediaUrl ||
       `${window.location.origin}/translators/${translator.slug}/pin-image`;
     const intentUrl = new URL("https://www.pinterest.com/pin/create/button/");
-    intentUrl.searchParams.set("url", pageUrl.toString());
+    intentUrl.searchParams.set("url", pageUrl);
     intentUrl.searchParams.set("media", mediaUrl);
-    intentUrl.searchParams.set(
-      "description",
-      truncateShareText(
-        `${translator.name}: ${outputText}`,
-        RESULT_PIN_DESCRIPTION_MAX,
-      ),
-    );
-    trackShare(translator.slug, "pinterest_gate");
+    intentUrl.searchParams.set("description", text);
+    trackShareAfterTrip(translator.slug, "pinterest_gate");
     beginShare(() => openExternal(intentUrl.toString()));
   }
 
   function openPinterestIntent(mediaUrl: string, translatedText: string) {
-    const pageUrl = currentPageUrl(shareUrl);
     const description = truncateShareText(
       `${translator.name}: ${translatedText}`,
       RESULT_PIN_DESCRIPTION_MAX,
     );
+    if (canUseShareSheet()) {
+      void shareLinkAndTrack({
+        title: translator.name,
+        text: description,
+        url: sharePageUrl("user_share", "result_share", mediaUrl),
+      });
+      return;
+    }
     const intentUrl = new URL("https://www.pinterest.com/pin/create/button/");
-    intentUrl.searchParams.set("url", pageUrl);
+    intentUrl.searchParams.set("url", sharePageUrl("user_share", "result_share"));
     intentUrl.searchParams.set("media", mediaUrl);
     intentUrl.searchParams.set("description", description);
 
-    trackShare(translator.slug, "pinterest_result");
+    trackShareAfterTrip(translator.slug, "pinterest_result");
     openExternal(intentUrl.toString());
   }
 
@@ -1098,11 +1102,14 @@ export function TranslatorCard({
       return;
     }
 
-    await prepareResultPin({
+    const preparedUrl = await prepareResultPin({
       sourceText: translatedSourceText,
       translatedText: outputText,
       announceFailure: true,
     });
+    // Phones: go straight on (the share sheet needs no pop-up). Desktop keeps the
+    // second tap, since a pop-up opened after waiting would be blocked.
+    if (preparedUrl && canUseShareSheet()) openPinterestIntent(preparedUrl, outputText);
   }
 
   const resultShareLabel = isPreparingResultPin
@@ -1345,6 +1352,7 @@ export function TranslatorCard({
                     status={shareGateStatus}
                     preparing={isPreparingResultPin}
                     icon={<PinterestIcon className="h-4 w-4" />}
+                    copy={buildGateCopy(translator.name, translator.slug)}
                     onShare={handleGateShare}
                   />
                 ) : null}
@@ -1384,28 +1392,30 @@ export function TranslatorCard({
                       Edit input
                     </Button>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <p className="text-ink text-sm font-bold">
+                    Made you smile? Share the twist 💌
+                  </p>
+                  <div className="flex flex-col gap-2">
                     <Button
                       type="button"
-                      size="sm"
                       onClick={() => void handlePinterestResultShare()}
                       disabled={isLoading || isPreparingResultPin}
-                      className="bg-[#E60023] text-white hover:bg-[#cc001f]"
+                      className="min-h-12 w-full gap-2 rounded-2xl bg-[#E60023] text-base font-extrabold text-white shadow-[0_4px_0_#a8001a] hover:bg-[#cc001f]"
                     >
                       {isPreparingResultPin ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <Loader2 className="h-5 w-5 animate-spin" />
                       ) : (
-                        <PinterestIcon className="h-4 w-4" />
+                        <PinterestIcon className="h-5 w-5" />
                       )}
                       {resultShareLabel}
                     </Button>
                     <Button
                       type="button"
-                      size="sm"
-                      variant="ghost"
+                      variant="outline"
                       onClick={handlePinterestShare}
+                      className="min-h-12 w-full gap-2 rounded-2xl border-2 border-[#E60023] text-base font-bold text-[#E60023] hover:bg-[#E60023]/10 hover:text-[#E60023]"
                     >
-                      <PinterestIcon className="h-4 w-4" />
+                      <PinterestIcon className="h-5 w-5" />
                       Share translator
                     </Button>
                   </div>
@@ -1481,20 +1491,20 @@ export function TranslatorCard({
             </Button>
           </div>
 
-          <div className="border-border/70 flex flex-wrap items-center gap-2 border-t pt-3">
-            <p className="text-muted-ink mr-auto basis-full text-xs font-bold tracking-[0.1em] uppercase sm:basis-auto">
-              Share the twist
+          <div className="border-border/70 flex flex-wrap items-center gap-3 border-t pt-4">
+            <p className="text-ink basis-full text-sm font-bold">
+              Made you smile? Share the twist 💌
             </p>
             <Button
               type="button"
               onClick={() => void handlePinterestResultShare()}
               disabled={isLoading || !outputText.trim() || isPreparingResultPin}
-              className="bg-[#E60023] text-white hover:bg-[#cc001f] focus-visible:ring-[#E60023]/60 disabled:bg-[#E60023]/65 disabled:text-white"
+              className="min-h-12 gap-2 rounded-2xl bg-[#E60023] px-5 text-base font-extrabold text-white shadow-[0_4px_0_#a8001a] hover:-translate-y-0.5 hover:bg-[#cc001f] focus-visible:ring-[#E60023]/60 disabled:bg-[#E60023]/65 disabled:text-white"
             >
               {isPreparingResultPin ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
-                <PinterestIcon className="h-4 w-4" />
+                <PinterestIcon className="h-5 w-5" />
               )}
               {resultShareLabel}
             </Button>
@@ -1503,9 +1513,9 @@ export function TranslatorCard({
               variant="outline"
               onClick={handlePinterestShare}
               disabled={isLoading}
-              className="border-[#E60023] text-[#E60023] hover:border-[#E60023] hover:bg-[#E60023]/10 hover:text-[#E60023] focus-visible:ring-[#E60023]/60"
+              className="min-h-12 gap-2 rounded-2xl border-2 border-[#E60023] px-5 text-base font-bold text-[#E60023] hover:border-[#E60023] hover:bg-[#E60023]/10 hover:text-[#E60023] focus-visible:ring-[#E60023]/60"
             >
-              <PinterestIcon className="h-4 w-4" />
+              <PinterestIcon className="h-5 w-5" />
               Share translator
             </Button>
           </div>

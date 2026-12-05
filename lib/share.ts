@@ -19,3 +19,13 @@ export async function shareLink(data: { title: string; text: string; url: string
   }
   return (await copyText(data.url)) ? "copied" : "failed";
 }
+
+/** Phones and tablets: where Pinterest's pin-creation web page hands off to the app and loses the pin. */
+export function isTouchDevice() {
+  if (typeof window === "undefined") return false;
+  return Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+}
+
+export function canUseShareSheet() {
+  return typeof navigator !== "undefined" && typeof navigator.share === "function" && isTouchDevice();
+}
