@@ -343,3 +343,20 @@ it("shows an audited schedule repair without claiming the Pin has been published
     screen.getByText(/1 source Pin schedule fixed today/),
   ).toBeInTheDocument();
 });
+
+it("shows the gap-fill button when only the anythingtranslate share is short", async () => {
+  const now = new Date("2026-11-18T16:00:00Z");
+  const base = await getGrowthPublishingOverview(now);
+  const { rerender } = render(
+    <GrowthOverviewPanels
+      data={{ ...base, nativeAllocated: 2, nativeCap: 2, sourceAllocated: 0, sourceCap: 2 }}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Request gap fill" })).toBeInTheDocument();
+  rerender(
+    <GrowthOverviewPanels
+      data={{ ...base, nativeAllocated: 2, nativeCap: 2, sourceAllocated: 2, sourceCap: 2 }}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "Request gap fill" })).toBeNull();
+});

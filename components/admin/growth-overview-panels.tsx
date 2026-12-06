@@ -322,14 +322,15 @@ export function GrowthOverviewPanels({
             day. Quotas reset at 00:00 UTC.
           </p>
         </div>
-        {data.nativeAllocated < data.nativeCap && (
+        {(data.nativeAllocated < data.nativeCap ||
+          data.sourceAllocated < data.sourceCap) && (
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#d9e5dc] bg-[#f1f7f1] px-5 py-4">
             <div className="max-w-2xl">
               <p className="text-sm font-semibold text-[#173e35]">
-                SayTwist Pins are missing from today&apos;s plan?
+                Pins are missing from today&apos;s plan?
               </p>
               <p className="mt-1 text-xs text-[#51675a]">
-                Request eligible Pin drafts for today&apos;s gap. Drafts still
+                Request eligible SayTwist and anythingtranslate Pin drafts for today&apos;s gap. Drafts still
                 need your review and approval before they can be scheduled.
               </p>
               {gapFillMessage && (
