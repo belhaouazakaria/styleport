@@ -47,4 +47,19 @@ describe("legacy hostname routing", () => {
     const redirects = (await nextConfig.redirects?.()) ?? [];
     expect(redirects.some((redirect) => redirect.source === "/ads.txt")).toBe(false);
   });
+
+  it("keeps only the translator.whattypeof.com mirror out of search indexes", async () => {
+    const rules = (await nextConfig.headers?.()) ?? [];
+    const robots = rules.filter((rule) =>
+      rule.headers.some((header) => header.key === "X-Robots-Tag"),
+    );
+
+    expect(robots).toHaveLength(1);
+    expect(robots[0].has).toEqual([
+      { type: "host", value: "translator.whattypeof.com" },
+    ]);
+    expect(robots[0].headers).toEqual([
+      { key: "X-Robots-Tag", value: "noindex, follow" },
+    ]);
+  });
 });
