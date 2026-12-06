@@ -172,13 +172,21 @@ export class OpenAICreativeImageProvider implements CreativeAiImageProvider {
       output_format: "png",
       background: "opaque",
       });
-    } catch {
+    } catch (error) {
+      // Log only non-secret provider fields so a refusal can be told apart
+      // from a timeout, instead of every failure looking the same.
+      const status = (error as { status?: unknown })?.status;
+      const code = (error as { code?: unknown })?.code;
+      const safe = (value: unknown) => (typeof value === "string" && /^[\w.-]{1,60}$/.test(value) ? value : "none");
+      process.stderr.write(`IMAGE_PROVIDER_FAILURE status=${typeof status === "number" ? status : "none"} code=${safe(code)}\n`);
       try {
         await appendGrowthAiUsageEvidence({ reservationId, outcome: "OUTCOME_UNKNOWN" });
       } catch {
         throw new GrowthBudgetBlockedError("AI_USAGE_LEDGER_WRITE_FAILED");
       }
-      throw new GrowthBudgetBlockedError("IMAGE_PROVIDER_OUTCOME_UNKNOWN");
+      // A 400 means the provider refused this prompt (content policy), which
+      // is specific to the topic, not an unknown outcome.
+      throw new GrowthBudgetBlockedError(status === 400 ? "IMAGE_PROVIDER_REJECTED" : "IMAGE_PROVIDER_OUTCOME_UNKNOWN");
     }
     const encoded = response.data?.[0]?.b64_json;
     try {
