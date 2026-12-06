@@ -4,6 +4,25 @@ import { rateSourceTranslator } from "@/lib/growth/viral/rating";
 import { prepareOriginalSourcePinDraft } from "@/lib/growth/viral/source-publishing";
 import { isNearDuplicateTopic, topicTokens } from "@/lib/growth/viral/target-diversity";
 
+/** Most concepts one run may try (each failed image attempt reserves a 30c envelope). */
+const MAX_SKIPPED_SOURCE_CONCEPTS = 2;
+const SKIPPABLE_SOURCE_REASONS = new Set([
+  "IMAGE_PROVIDER_OUTCOME_UNKNOWN",
+  "IMAGE_PROVIDER_REJECTED",
+  "SOURCE_CREATIVE_TOPIC_INVALID",
+  "SOURCE_DRAFT_QUALITY_WITHDRAWN",
+  "SOURCE_DRAFT_NOT_ELIGIBLE",
+  "SOURCE_DRAFT_CONFLICT",
+  "SOURCE_DRAFT_RACE",
+]);
+
+/** The fixed reason code when a failure is specific to one concept, else null. */
+function sourceSkipReason(error: unknown): string | null {
+  const typed = error instanceof Error ? (error as Error & { reason?: unknown }) : null;
+  const reason = typeof typed?.reason === "string" ? typed.reason : (typed?.message ?? "");
+  return SKIPPABLE_SOURCE_REASONS.has(reason) ? reason : null;
+}
+
 /**
  * PREPARE ONLY. The isolated AI runner generates truthful source-linked art for the
  * selected rotating account's editorial share. Does not set account/board,
@@ -143,11 +162,41 @@ export async function prepareDailySourceCreativeDrafts(
     (c) => !attemptedKeys.has("growth:creative:source-" + c.id + ":image-1"),
   );
   let created = 0;
-  for (const concept of unattempted.slice(0, Math.min(1, remaining))) {
-    // Null system actor intentionally: a draft is not an admin approval.
-    await prepareOriginalSourcePinDraft(concept.id, null);
-    created++;
+  let skipped = 0;
+  const wanted = Math.min(1, remaining);
+  for (const concept of unattempted) {
+    if (created >= wanted || skipped >= MAX_SKIPPED_SOURCE_CONCEPTS) break;
+    try {
+      // Null system actor intentionally: a draft is not an admin approval.
+      await prepareOriginalSourcePinDraft(concept.id, null);
+      created++;
+    } catch (error) {
+      // One concept the image provider refuses must not leave the whole
+      // anythingtranslate share empty: it is already marked attempted (so it is
+      // never retried) and the next best concept is tried instead. Spend,
+      // budget and configuration failures still stop the run.
+      const reason = sourceSkipReason(error);
+      if (!reason) throw error;
+      skipped++;
+      await prisma.growthActivity.create({
+        data: {
+          actorKind: "SYSTEM",
+          entityType: "GrowthViralSource",
+          entityId: concept.id,
+          action: "SOURCE_DRAFT_SKIPPED",
+          summary: { day, reason, pinterestWrites: 0 },
+        },
+      });
+    }
   }
+  if (created === 0 && skipped > 0)
+    return {
+      status: "NO_QUALIFIED_SOURCE" as const,
+      created: 0,
+      desired: rotation.source,
+      pinterestWrites: 0,
+      aiCalls: skipped,
+    };
   return {
     status:
       created > 0 ? ("PREPARED" as const) : ("NO_QUALIFIED_SOURCE" as const),

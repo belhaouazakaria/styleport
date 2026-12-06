@@ -70,6 +70,12 @@ describe("Creative Lab OpenAI image provider", () => {
     expect(mocks.record).toHaveBeenCalledWith({ reservationId: "res-1", outcome: "OUTCOME_UNKNOWN" });
   });
 
+  it("reports a provider 400 refusal as a rejected prompt, not an unknown outcome", async () => {
+    mocks.generate.mockRejectedValueOnce(Object.assign(new Error("blocked"), { status: 400, code: "moderation_blocked" }));
+    await expect(new OpenAICreativeImageProvider("test-job-1").generate(fullCreativeInput)).rejects.toThrow("IMAGE_PROVIDER_REJECTED");
+    expect(mocks.generate).toHaveBeenCalledTimes(1);
+  });
+
   it("defaults to gpt-image-2 without attempting a model fallback", async () => {
     mocks.imageModel = undefined;
     mocks.generate.mockResolvedValue({ data: [], created: 1 });

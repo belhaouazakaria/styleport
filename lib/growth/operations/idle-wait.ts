@@ -33,6 +33,10 @@ export async function waitForIdle(isIdle: () => Promise<boolean>, options: IdleW
  * Anything that is not already a fixed code is reported as UNEXPECTED.
  */
 export function reasonCode(error: unknown): string {
+  const code = /^[A-Z][A-Z0-9_]{2,80}$/;
   const message = error instanceof Error ? error.message : "";
-  return /^[A-Z][A-Z0-9_]{2,80}$/.test(message) ? message : "UNEXPECTED_ERROR";
+  if (code.test(message)) return message;
+  // Typed errors (for example a blocked AI spend) carry their fixed code here.
+  const reason = error instanceof Error ? (error as { reason?: unknown }).reason : undefined;
+  return typeof reason === "string" && code.test(reason) ? reason : "UNEXPECTED_ERROR";
 }
