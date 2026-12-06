@@ -119,6 +119,15 @@ const nextConfig: NextConfig = {
           { key: "Content-Type", value: "application/javascript; charset=utf-8" },
         ],
       },
+      // translator.whattypeof.com is an AdSense-approved mirror of this app.
+      // Google was indexing it instead of saytwist.com and ignoring its
+      // canonical hint, so keep the mirror out of the index. Ads, redirects
+      // and canonical metadata on that host are intentionally unchanged.
+      {
+        source: "/:path*",
+        has: [{ type: "host" as const, value: "translator.whattypeof.com" }],
+        headers: [{ key: "X-Robots-Tag", value: "noindex, follow" }],
+      },
       // Keep authenticated and authentication-related routes on the original
       // tighter policy. Next.js applies the later matching header last.
       ...["/admin/:path*", "/api/:path*", "/login"].map((source) => ({
