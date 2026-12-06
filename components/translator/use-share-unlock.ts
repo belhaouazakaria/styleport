@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { trackGrowthEvent } from "@/lib/analytics-events";
+import { trackShare } from "@/lib/track-share";
 import { isInAppBrowser } from "@/lib/in-app-browser";
 import { SHARE_MIN_AWAY_MS } from "@/lib/share-unlock/constants";
 import {
@@ -63,6 +64,7 @@ export function useShareUnlock(options: {
   const tokenRef = useRef<Promise<string | null> | null>(null);
   const awayStartRef = useRef<number | null>(null);
   const resolvedOnMountRef = useRef(false);
+  const channelRef = useRef<"pin" | "sheet">("pin");
   const onUnlockedRef = useRef(onUnlocked);
   useEffect(() => {
     onUnlockedRef.current = onUnlocked;
@@ -115,6 +117,8 @@ export function useShareUnlock(options: {
         const payload = await postJson("/api/share-unlock/confirm", { token, awaySeconds: Math.round(awayMs / 1000) });
         const data = (payload.data ?? payload) as { outcome?: string; unlocked?: boolean };
         if (data.unlocked) {
+          // A server-confirmed share is the one real share count.
+          if (data.outcome === "CONFIRMED") trackShare(translatorSlug, channelRef.current === "sheet" ? "share_sheet" : "pinterest_gate");
           unlock();
         } else if (data.outcome === "TOO_EARLY") {
           setStatus("early");
@@ -125,7 +129,7 @@ export function useShareUnlock(options: {
         unlock();
       }
     },
-    [unlock],
+    [unlock, translatorSlug],
   );
 
   const waiting = status === "waiting" || status === "early";
@@ -187,13 +191,24 @@ export function useShareUnlock(options: {
    */
   const beginShare = useCallback(
     (open: () => void | Promise<string>, channel: "pin" | "sheet" = "pin") => {
+      channelRef.current = channel;
+      let wentHidden = false;
+      const markHidden = () => {
+        if (document.visibilityState === "hidden") wentHidden = true;
+      };
+      document.addEventListener("visibilitychange", markHidden);
+      window.setTimeout(() => document.removeEventListener("visibilitychange", markHidden), 120_000);
       const opened = open();
       const startedAt = Date.now();
       if (opened && typeof opened.then === "function") {
         void opened.then((outcome) => {
-          if (outcome === "cancelled" || outcome === "failed") {
+          const elapsed = Date.now() - startedAt;
+          // iOS reports "cancelled" when the visitor hands off to the Pinterest app or an
+          // extension, so a long enough trip (or leaving the page) still counts as a share.
+          const realTrip = elapsed >= 5_000 || wentHidden;
+          if (outcome === "failed" || (outcome === "cancelled" && !realTrip)) {
             cancelShare();
-          } else if (outcome === "shared") {
+          } else if (outcome === "shared" || outcome === "cancelled") {
             const wait = Math.max(0, SHARE_MIN_AWAY_MS - (Date.now() - startedAt)) + 300;
             window.setTimeout(() => {
               if (readGate().pending) void confirm(Date.now() - startedAt);
@@ -217,5 +232,10 @@ export function useShareUnlock(options: {
     [cancelShare, commit, confirm, translatorSlug],
   );
 
-  return { locked, status, registerFreshResult, beginShare };
+  /** Safety net: shares cannot be verified, so a visitor who says they shared is never left stuck. */
+  const revealNow = useCallback(() => {
+    unlock();
+  }, [unlock]);
+
+  return { locked, status, registerFreshResult, beginShare, revealNow };
 }
