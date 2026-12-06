@@ -18,12 +18,14 @@ export function ShareGateOverlay({
   icon,
   copy,
   onShare,
+  onRevealNow,
 }: {
   status: ShareUnlockStatus;
   preparing: boolean;
   icon: ReactNode;
   copy: GateCopy;
   onShare: () => void;
+  onRevealNow: () => void;
 }) {
   const checking = status === "checking";
   const waiting = status === "waiting" || status === "early";
@@ -32,7 +34,7 @@ export function ShareGateOverlay({
     <div
       role="group"
       aria-label="Share to reveal your result"
-      className="bg-brand-50/80 absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 rounded-[1.25rem] p-4 text-center backdrop-blur-[2px]"
+      className="bg-brand-50/80 absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 rounded-[1.25rem] px-5 py-8 text-center backdrop-blur-[2px]"
     >
       <p className="font-display text-ink text-xl leading-tight font-bold">{copy.title}</p>
       <p className="text-ink/80 max-w-xs text-sm leading-5">{copy.body}</p>
@@ -45,9 +47,14 @@ export function ShareGateOverlay({
         {preparing || checking ? <Loader2 className="h-4 w-4 animate-spin" /> : icon}
         {checking ? "Checking your share..." : preparing ? "Preparing your pin..." : waiting ? "Open Pinterest again" : copy.button}
       </Button>
-      <p className="text-muted-ink min-h-5 max-w-xs text-xs" aria-live="polite">
+      <p className="text-muted-ink max-w-xs text-xs" aria-live="polite">
         {hint ?? ""}
       </p>
+      {status !== "idle" && !checking ? (
+        <button type="button" onClick={onRevealNow} className="text-ink text-sm font-bold underline underline-offset-4">
+          I&apos;ve shared it, reveal my result
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -40,16 +40,11 @@ import { recordTranslation } from "@/lib/engagement";
 
 const LOADING_COPY = "Composing your translation...";
 const RESULT_PIN_TRANSLATOR_MAX = 96;
-const RESULT_PIN_INPUT_MAX = 220;
+const RESULT_PIN_INPUT_MAX = 120;
 const RESULT_PIN_OUTPUT_MAX = 260;
 const RESULT_PIN_DESCRIPTION_MAX = 180;
 const RESULT_PIN_WIDTH = 1000;
 const RESULT_PIN_HEIGHT = 1500;
-const RESULT_PIN_MAX_TEXT_LINES = 4;
-const RESULT_PIN_MAX_TEXT_CHARS = 260;
-const RESULT_PIN_MAX_TITLE_LINES = 2;
-const RESULT_PIN_MAX_TITLE_CHARS = 72;
-const RESULT_PIN_MAX_CTA_CHARS = 60;
 const RESULT_PIN_MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
 type TranslationDirection = "forward" | "reverse";
 
@@ -216,225 +211,250 @@ async function canvasToPngBlob(canvas: HTMLCanvasElement) {
   });
 }
 
+const PIN_TEAL = "#14B8A6";
+const PIN_TEAL_DARK = "#0F766E";
+const PIN_CORAL = "#FF7A59";
+const PIN_SKY = "#60C5F7";
+const PIN_MIDNIGHT = "#0F172A";
+const PIN_CREAM = "#fffaf1";
+const PIN_MUTED = "#687086";
+
+/** The site's heading font (Fredoka) as the browser resolved it, so the pin matches the brand. */
+async function resolvePinFonts() {
+  let display = '"Fredoka", "Nunito Sans", "Segoe UI", Arial, sans-serif';
+  let body = '"Nunito Sans", "Segoe UI", Arial, sans-serif';
+  try {
+    const heading = document.querySelector(".font-display");
+    if (heading) {
+      display = `${getComputedStyle(heading).fontFamily}, ${display}`;
+    }
+    body = `${getComputedStyle(document.body).fontFamily}, ${body}`;
+    await Promise.all([
+      document.fonts.load(`700 40px ${display}`),
+      document.fonts.load(`600 40px ${body}`),
+    ]);
+  } catch {
+    // Fall back to the system fonts already in the stacks.
+  }
+  return { display, body };
+}
+
+function fitWrappedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  font: (size: number) => string,
+  maxWidth: number,
+  maxHeight: number,
+  sizes: { max: number; min: number; lineHeight: number },
+) {
+  for (let size = sizes.max; size >= sizes.min; size -= 2) {
+    ctx.font = font(size);
+    const lines = wrapTextByWidth(ctx, text, maxWidth, 60);
+    const lineHeight = Math.round(size * sizes.lineHeight);
+    if (lines.length * lineHeight <= maxHeight) {
+      return { size, lines, lineHeight };
+    }
+  }
+  // Still too long at the smallest size: keep what fits and end with an ellipsis.
+  ctx.font = font(sizes.min);
+  const lineHeight = Math.round(sizes.min * sizes.lineHeight);
+  const maxLines = Math.max(1, Math.floor(maxHeight / lineHeight));
+  return { size: sizes.min, lines: wrapTextByWidth(ctx, text, maxWidth, maxLines), lineHeight };
+}
+
 async function buildResultPinBlob(params: {
   translatorTitle: string;
   inputText: string;
   outputText: string;
   cta: string;
 }) {
+  const W = RESULT_PIN_WIDTH;
+  const H = RESULT_PIN_HEIGHT;
   const canvas = document.createElement("canvas");
-  canvas.width = RESULT_PIN_WIDTH;
-  canvas.height = RESULT_PIN_HEIGHT;
+  canvas.width = W;
+  canvas.height = H;
   const ctx = canvas.getContext("2d");
   if (!ctx) {
     throw new Error("Canvas context unavailable.");
   }
+  const fonts = await resolvePinFonts();
+  const display = (size: number, weight = 700) => `${weight} ${size}px ${fonts.display}`;
+  const body = (size: number, weight = 600) => `${weight} ${size}px ${fonts.body}`;
+  const M = 70;
+  const CW = W - M * 2;
 
-  const pageGradient = ctx.createLinearGradient(
-    0,
-    0,
-    RESULT_PIN_WIDTH,
-    RESULT_PIN_HEIGHT,
-  );
-  pageGradient.addColorStop(0, "#5547f1");
-  pageGradient.addColorStop(0.5, "#7f86ff");
-  pageGradient.addColorStop(1, "#8bc7ff");
-  ctx.fillStyle = pageGradient;
-  ctx.fillRect(0, 0, RESULT_PIN_WIDTH, RESULT_PIN_HEIGHT);
+  // Cream page with soft brand blobs and a dot pattern.
+  ctx.fillStyle = PIN_CREAM;
+  ctx.fillRect(0, 0, W, H);
+  const blob = (x: number, y: number, r: number, color: string, alpha: number) => {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  };
+  blob(W + 40, -20, 330, PIN_TEAL, 0.16);
+  blob(-60, H - 380, 300, PIN_CORAL, 0.14);
+  blob(W - 40, H - 120, 190, PIN_SKY, 0.2);
+  ctx.fillStyle = "rgba(15,23,42,0.07)";
+  for (let x = 24; x < W; x += 40) {
+    for (let y = 24; y < H; y += 40) {
+      ctx.fillRect(x, y, 3, 3);
+    }
+  }
 
-  const whiteGlass = "rgba(255,255,255,0.22)";
-  const glassBorder = "rgba(255,255,255,0.62)";
-  const softText = "rgba(255,255,255,0.96)";
-  const headingText = "rgba(255,255,255,0.98)";
-  const labelText = "rgba(255,255,255,0.86)";
-  const bodyText = "rgba(255,255,255,0.95)";
-
-  const logoSize = 108;
-  const logoX = RESULT_PIN_WIDTH / 2 - logoSize / 2;
-  const logoY = 112;
-  drawRoundedRect(ctx, logoX, logoY, logoSize, logoSize, 28);
-  const logoGradient = ctx.createLinearGradient(
-    logoX,
-    logoY,
-    logoX + logoSize,
-    logoY + logoSize,
-  );
-  logoGradient.addColorStop(0, "#14B8A6");
-  logoGradient.addColorStop(1, "#0D9488");
+  // Brand row.
+  const logo = 84;
+  drawRoundedRect(ctx, M, 64, logo, logo, 24);
+  const logoGradient = ctx.createLinearGradient(M, 64, M + logo, 64 + logo);
+  logoGradient.addColorStop(0, "#2DD4BF");
+  logoGradient.addColorStop(1, PIN_TEAL_DARK);
   ctx.fillStyle = logoGradient;
   ctx.fill();
-
-  ctx.fillStyle = "#ffffff";
-  ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = '800 48px Inter, "Segoe UI", Arial, sans-serif';
-  ctx.fillText("ST", RESULT_PIN_WIDTH / 2, logoY + logoSize / 2 + 2);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#fff";
+  ctx.font = display(40, 700);
+  ctx.fillText("ST", M + logo / 2, 64 + logo / 2 + 2);
+  ctx.textAlign = "left";
+  ctx.fillStyle = PIN_MIDNIGHT;
+  ctx.font = display(58, 700);
+  ctx.fillText("SayTwist", M + logo + 22, 64 + logo / 2 + 2);
 
-  ctx.fillStyle = softText;
+  // Translator name.
   ctx.textBaseline = "top";
-  ctx.font = '700 50px Inter, "Segoe UI", Arial, sans-serif';
-  ctx.fillText("SayTwist", RESULT_PIN_WIDTH / 2, logoY + logoSize + 30);
-
-  const title = truncateShareText(
-    params.translatorTitle,
-    RESULT_PIN_MAX_TITLE_CHARS,
-  );
-  let titleFontSize = 84;
-  if (title.length > 26) {
-    titleFontSize = 76;
+  ctx.textAlign = "center";
+  const title = truncateShareText(params.translatorTitle, 72);
+  const titleFit = fitWrappedText(ctx, title, (size) => display(size, 700), CW, 150, {
+    max: 74,
+    min: 46,
+    lineHeight: 1.08,
+  });
+  ctx.fillStyle = PIN_MIDNIGHT;
+  let y = 196;
+  for (const line of titleFit.lines.slice(0, 2)) {
+    ctx.font = display(titleFit.size, 700);
+    ctx.fillText(line, W / 2, y);
+    y += titleFit.lineHeight;
   }
-  if (title.length > 38) {
-    titleFontSize = 68;
-  }
-  if (title.length > 52) {
-    titleFontSize = 62;
-  }
-  ctx.font = `800 ${titleFontSize}px Inter, "Segoe UI", Arial, sans-serif`;
-  const titleLines = wrapTextByWidth(
-    ctx,
-    title,
-    RESULT_PIN_WIDTH - 140,
-    RESULT_PIN_MAX_TITLE_LINES,
-  );
-  const titleLineHeight = Math.round(titleFontSize * 1.08);
-  let titleY = 342;
-  for (const line of titleLines) {
-    ctx.fillText(line, RESULT_PIN_WIDTH / 2, titleY);
-    titleY += titleLineHeight;
-  }
-  const titleBottom = titleY;
-
-  const cardX = 92;
-  const cardY = Math.min(530, Math.max(468, titleBottom + 26));
-  const cardWidth = RESULT_PIN_WIDTH - cardX * 2;
-  const cardHeight = 826;
-  drawRoundedRect(ctx, cardX, cardY, cardWidth, cardHeight, 58);
-  ctx.fillStyle = whiteGlass;
+  ctx.fillStyle = PIN_CORAL;
+  drawRoundedRect(ctx, W / 2 - 70, y + 8, 140, 10, 5);
   ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = glassBorder;
-  ctx.stroke();
-  ctx.shadowColor = "rgba(44, 35, 115, 0.25)";
-  ctx.shadowBlur = 34;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 16;
-  drawRoundedRect(ctx, cardX, cardY, cardWidth, cardHeight, 58);
-  ctx.strokeStyle = "rgba(255,255,255,0.35)";
-  ctx.stroke();
-  ctx.shadowColor = "transparent";
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 0;
+  y += 52;
 
-  const innerX = cardX + 34;
-  const innerWidth = cardWidth - 68;
-
+  // "You wrote" card.
+  const beforeText = truncateShareText(params.inputText, 120);
   ctx.textAlign = "left";
-  ctx.fillStyle = labelText;
-  ctx.font = '700 48px Inter, "Segoe UI", Arial, sans-serif';
-  ctx.fillText("Your text", innerX, cardY + 52);
-
-  const inputBoxY = cardY + 118;
-  const inputBoxH = 206;
-  drawRoundedRect(ctx, innerX - 2, inputBoxY, innerWidth + 4, inputBoxH, 34);
-  ctx.fillStyle = "rgba(42, 36, 114, 0.34)";
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = "rgba(255,255,255,0.58)";
-  ctx.stroke();
-
-  ctx.fillStyle = bodyText;
-  ctx.font = '500 38px Inter, "Segoe UI", Arial, sans-serif';
-  const inputLines = wrapTextByWidth(
-    ctx,
-    truncateShareText(params.inputText, RESULT_PIN_MAX_TEXT_CHARS),
-    innerWidth - 42,
-    RESULT_PIN_MAX_TEXT_LINES,
-  );
-  let inputTextY = inputBoxY + 34;
-  for (const line of inputLines) {
-    ctx.fillText(line, innerX + 20, inputTextY);
-    inputTextY += 46;
-    if (inputTextY > inputBoxY + inputBoxH - 22) {
-      break;
-    }
-  }
-
-  ctx.textAlign = "left";
-  ctx.fillStyle = labelText;
-  ctx.font = '700 48px Inter, "Segoe UI", Arial, sans-serif';
-  ctx.fillText("Translated result", innerX, inputBoxY + inputBoxH + 78);
-
-  const outputBoxY = inputBoxY + inputBoxH + 140;
-  const outputBoxH = 214;
-  drawRoundedRect(ctx, innerX - 2, outputBoxY, innerWidth + 4, outputBoxH, 34);
-  ctx.fillStyle = "rgba(55, 40, 132, 0.38)";
+  const beforeFit = fitWrappedText(ctx, beforeText, (size) => body(size, 600), CW - 80, 108, {
+    max: 40,
+    min: 30,
+    lineHeight: 1.3,
+  });
+  const beforeH = 40 + 34 + 14 + beforeFit.lines.length * beforeFit.lineHeight + 34;
+  drawRoundedRect(ctx, M, y, CW, beforeH, 36);
+  ctx.fillStyle = "#fff4e8";
   ctx.fill();
   ctx.lineWidth = 3;
-  ctx.strokeStyle = "rgba(158, 126, 255, 0.95)";
+  ctx.strokeStyle = "#ded9cf";
   ctx.stroke();
-  ctx.shadowColor = "rgba(173, 106, 255, 0.58)";
-  ctx.shadowBlur = 26;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 0;
-  drawRoundedRect(ctx, innerX - 2, outputBoxY, innerWidth + 4, outputBoxH, 34);
-  ctx.strokeStyle = "rgba(204, 155, 255, 0.86)";
-  ctx.stroke();
-  ctx.shadowColor = "transparent";
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 0;
-
-  ctx.fillStyle = headingText;
-  ctx.font = '600 40px Inter, "Segoe UI", Arial, sans-serif';
-  const outputLines = wrapTextByWidth(
-    ctx,
-    truncateShareText(params.outputText, RESULT_PIN_MAX_TEXT_CHARS),
-    innerWidth - 42,
-    RESULT_PIN_MAX_TEXT_LINES,
-  );
-  let outputTextY = outputBoxY + 36;
-  for (const line of outputLines) {
-    ctx.fillText(line, innerX + 20, outputTextY);
-    outputTextY += 50;
-    if (outputTextY > outputBoxY + outputBoxH - 22) {
-      break;
-    }
+  ctx.fillStyle = PIN_MUTED;
+  ctx.font = body(26, 800);
+  ctx.fillText("YOU WROTE", M + 40, y + 34);
+  ctx.fillStyle = PIN_MIDNIGHT;
+  ctx.font = body(beforeFit.size, 600);
+  let textY = y + 34 + 26 + 18;
+  for (const line of beforeFit.lines) {
+    ctx.fillText(line, M + 40, textY);
+    textY += beforeFit.lineHeight;
   }
+  const beforeBottom = y + beforeH;
 
-  const dividerY = outputBoxY + outputBoxH + 42;
+  // Footer band geometry first, so the result card can fill the space between.
+  const footerH = 176;
+  const footerY = H - 64 - footerH;
+  const cardY = beforeBottom + 70;
+  const cardH = footerY - 48 - cardY;
+
+  // Arrow badge between the cards.
+  ctx.fillStyle = PIN_CORAL;
   ctx.beginPath();
-  ctx.moveTo(innerX + 16, dividerY);
-  ctx.lineTo(innerX + innerWidth - 16, dividerY);
-  ctx.strokeStyle = "rgba(255,255,255,0.28)";
-  ctx.lineWidth = 2;
+  ctx.arc(W / 2, beforeBottom + 34, 40, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 8;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(W / 2, beforeBottom + 18);
+  ctx.lineTo(W / 2, beforeBottom + 50);
+  ctx.moveTo(W / 2 - 16, beforeBottom + 36);
+  ctx.lineTo(W / 2, beforeBottom + 52);
+  ctx.lineTo(W / 2 + 16, beforeBottom + 36);
   ctx.stroke();
 
-  const ctaText = truncateShareText(params.cta, RESULT_PIN_MAX_CTA_CHARS);
-  let ctaFontSize = 50;
-  const ctaMaxWidth = innerWidth - 36;
-  while (ctaFontSize > 34) {
-    ctx.font = `800 ${ctaFontSize}px Inter, "Segoe UI", Arial, sans-serif`;
-    if (ctx.measureText(ctaText).width <= ctaMaxWidth) {
-      break;
-    }
-    ctaFontSize -= 2;
-  }
-  const ctaLine = fitLineWithEllipsis(ctx, ctaText, ctaMaxWidth);
-  ctx.textAlign = "center";
+  // Result card: navy offset shadow, teal border, white fill.
+  drawRoundedRect(ctx, M + 12, cardY + 14, CW, cardH, 48);
+  ctx.fillStyle = PIN_MIDNIGHT;
+  ctx.fill();
+  drawRoundedRect(ctx, M, cardY, CW, cardH, 48);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = PIN_TEAL;
+  ctx.stroke();
+
+  const chipText = "TWISTED";
+  ctx.font = body(30, 800);
+  const chipW = ctx.measureText(chipText).width + 56;
+  drawRoundedRect(ctx, M + 40, cardY - 24, chipW, 52, 26);
+  ctx.fillStyle = PIN_TEAL;
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.textBaseline = "middle";
+  ctx.fillText(chipText, M + 40 + 28, cardY + 2);
   ctx.textBaseline = "top";
+
+  // Result text: biggest size that fits, centred in the card.
+  const padX = 52;
+  const textTop = cardY + 56;
+  const textArea = cardH - 56 - 44;
+  const resultFit = fitWrappedText(
+    ctx,
+    truncateShareText(params.outputText, 260),
+    (size) => display(size, 600),
+    CW - padX * 2,
+    textArea,
+    { max: 120, min: 36, lineHeight: 1.22 },
+  );
+  ctx.fillStyle = PIN_MIDNIGHT;
+  ctx.textAlign = "center";
+  ctx.font = display(resultFit.size, 600);
+  const blockH = resultFit.lines.length * resultFit.lineHeight;
+  let ry = textTop + Math.max(0, (textArea - blockH) / 2);
+  for (const line of resultFit.lines) {
+    ctx.fillText(line, W / 2, ry);
+    ry += resultFit.lineHeight;
+  }
+
+  // Footer call to action.
+  drawRoundedRect(ctx, M, footerY, CW, footerH, 44);
+  ctx.fillStyle = PIN_MIDNIGHT;
+  ctx.fill();
+  const cta = truncateShareText(params.cta, 60);
+  let ctaSize = 44;
+  while (ctaSize > 30) {
+    ctx.font = display(ctaSize, 700);
+    if (ctx.measureText(cta).width <= CW - 80) break;
+    ctaSize -= 2;
+  }
+  ctx.font = display(ctaSize, 700);
   ctx.fillStyle = "#ffffff";
-  ctx.shadowColor = "rgba(52, 44, 132, 0.42)";
-  ctx.shadowBlur = 8;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 2;
-  ctx.fillText(ctaLine, RESULT_PIN_WIDTH / 2, dividerY + 26);
-  ctx.shadowColor = "transparent";
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 0;
-  ctx.fillStyle = "#ffffff";
-  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(fitLineWithEllipsis(ctx, cta, CW - 80), W / 2, footerY + 58);
+  ctx.fillStyle = PIN_CORAL;
+  ctx.font = display(58, 700);
+  ctx.fillText("saytwist.com  →", W / 2, footerY + 120);
 
   return canvasToPngBlob(canvas);
 }
@@ -461,7 +481,7 @@ function PinterestIcon({ className }: { className?: string }) {
       className={className}
       fill="currentColor"
     >
-      <path d="M12 2a10 10 0 0 0-3.64 19.31c-.05-.82-.1-2.08.02-2.98l1.27-5.4s-.32-.65-.32-1.61c0-1.51.88-2.64 1.97-2.64.93 0 1.38.7 1.38 1.53 0 .93-.59 2.33-.9 3.63-.26 1.09.55 1.97 1.64 1.97 1.96 0 3.47-2.06 3.47-5.03 0-2.63-1.89-4.48-4.59-4.48-3.13 0-4.97 2.35-4.97 4.78 0 .95.37 1.97.82 2.53a.33.33 0 0 1 .08.31l-.33 1.36c-.05.21-.17.26-.4.16-1.5-.7-2.43-2.9-2.43-4.67 0-3.8 2.76-7.29 7.97-7.29 4.18 0 7.44 2.98 7.44 6.96 0 4.15-2.61 7.49-6.24 7.49-1.22 0-2.37-.63-2.76-1.38l-.75 2.85c-.27 1.03-1.01 2.33-1.51 3.12A10 10 0 1 0 12 2Z" />
+      <path d="M12.017 0C5.396 0 .029 5.367.029 11.987c0 5.079 3.158 9.417 7.618 11.162-.105-.949-.199-2.403.041-3.439.219-.937 1.406-5.957 1.406-5.957s-.359-.72-.359-1.781c0-1.663.967-2.911 2.168-2.911 1.024 0 1.518.769 1.518 1.688 0 1.029-.653 2.567-.992 3.992-.285 1.193.6 2.165 1.775 2.165 2.128 0 3.768-2.245 3.768-5.487 0-2.861-2.063-4.869-5.008-4.869-3.41 0-5.409 2.562-5.409 5.199 0 1.033.394 2.143.889 2.741.099.12.112.225.085.345-.09.375-.293 1.199-.334 1.363-.053.225-.172.271-.401.165-1.495-.69-2.433-2.878-2.433-4.646 0-3.776 2.748-7.252 7.92-7.252 4.158 0 7.392 2.967 7.392 6.923 0 4.135-2.607 7.462-6.233 7.462-1.214 0-2.354-.629-2.758-1.379l-.749 2.848c-.269 1.045-1.004 2.352-1.498 3.146 1.123.345 2.306.535 3.55.535 6.607 0 11.985-5.365 11.985-11.987C23.97 5.39 18.592.026 11.985.026L12.017 0z" />
     </svg>
   );
 }
@@ -551,6 +571,7 @@ export function TranslatorCard({
     status: shareGateStatus,
     registerFreshResult,
     beginShare,
+    revealNow,
   } = useShareUnlock({
     config: shareGate,
     translatorSlug: translator.slug,
@@ -921,10 +942,10 @@ export function TranslatorCard({
     openExternal(intentUrl.toString());
   }
 
-  async function shareLinkAndTrack(data: { title: string; text: string; url: string }) {
+  async function shareLinkAndTrack(data: { title: string; text: string; url: string }, track = true) {
     const outcome = await shareLink(data);
-    if (outcome === "shared") trackShare(translator.slug, "share_sheet");
-    if (outcome === "copied") trackShare(translator.slug, "copy_link");
+    if (track && outcome === "shared") trackShare(translator.slug, "share_sheet");
+    if (track && outcome === "copied") trackShare(translator.slug, "copy_link");
     if (outcome === "copied") {
       toast({
         title: "Link copied",
@@ -950,7 +971,7 @@ export function TranslatorCard({
     // so use the share sheet, which hands the page to the Pinterest app properly.
     if (canUseShareSheet()) {
       beginShare(
-        () => shareLinkAndTrack({ title: translator.name, text, url: pageUrl }),
+        () => shareLinkAndTrack({ title: translator.name, text, url: pageUrl }, false),
         "sheet",
       );
       return;
@@ -962,7 +983,6 @@ export function TranslatorCard({
     intentUrl.searchParams.set("url", pageUrl);
     intentUrl.searchParams.set("media", mediaUrl);
     intentUrl.searchParams.set("description", text);
-    trackShareAfterTrip(translator.slug, "pinterest_gate");
     beginShare(() => openExternal(intentUrl.toString()));
   }
 
@@ -1335,7 +1355,7 @@ export function TranslatorCard({
               </div>
             </div>
             <div className="flex flex-1 flex-col">
-              <div className="relative flex flex-1 flex-col">
+              <div className={`relative flex flex-1 flex-col ${resultLocked ? "min-h-[21rem]" : ""}`}>
                 <Textarea
                   ref={outputRef}
                   value={resultLocked ? outputText.replace(/\S/g, "x") : outputText}
@@ -1345,7 +1365,7 @@ export function TranslatorCard({
                   aria-hidden={resultLocked || undefined}
                   tabIndex={resultLocked ? -1 : undefined}
                   placeholder={`Your ${activeOutputLabel.toLowerCase()} text appears here...`}
-                  className={`translator-textarea border-brand-200 flex-1 bg-white/70 md:flex-none ${resultLocked ? "pointer-events-none min-h-[260px] blur-[7px] select-none" : ""}`}
+                  className={`translator-textarea border-brand-200 flex-1 bg-white/70 md:flex-none ${resultLocked ? "pointer-events-none h-full min-h-[21rem] blur-[7px] select-none" : ""}`}
                 />
                 {resultLocked ? (
                   <ShareGateOverlay
@@ -1354,6 +1374,7 @@ export function TranslatorCard({
                     icon={<PinterestIcon className="h-4 w-4" />}
                     copy={buildGateCopy(translator.name, translator.slug)}
                     onShare={handleGateShare}
+                    onRevealNow={revealNow}
                   />
                 ) : null}
               </div>

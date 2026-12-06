@@ -91,6 +91,7 @@ describe("TranslatorCard", () => {
       fillRect: vi.fn(),
       beginPath: vi.fn(),
       roundRect: vi.fn(),
+      arc: vi.fn(),
       fill: vi.fn(),
       stroke: vi.fn(),
       moveTo: vi.fn(),
@@ -102,6 +103,9 @@ describe("TranslatorCard", () => {
       set fillStyle(_value: string | CanvasGradient) {},
       set strokeStyle(_value: string | CanvasGradient) {},
       set lineWidth(_value: number) {},
+      set lineCap(_value: CanvasLineCap) {},
+      set lineJoin(_value: CanvasLineJoin) {},
+      set globalAlpha(_value: number) {},
       set font(_value: string) {},
       set textAlign(_value: CanvasTextAlign) {},
       set textBaseline(_value: CanvasTextBaseline) {},
@@ -508,6 +512,46 @@ describe("TranslatorCard", () => {
     expect(url.pathname).toBe(window.location.pathname);
     expect(url.searchParams.get("utm_campaign")).toBe("translator_share");
     expect(openSpy).not.toHaveBeenCalled();
+    Object.assign(navigator, { share: undefined });
+    Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: undefined });
+  });
+
+  it("counts a share-sheet trip as a share even when iOS reports it as cancelled", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    fetchMock.mockImplementation(async (url: string) => {
+      const body = String(url).includes("/api/translate")
+        ? { ok: true, result: "Most splendid greetings" }
+        : String(url).includes("/share-unlock/start")
+          ? { ok: true, token: "1796252228877.fjyKFbCohwr7F2BqXGhKZrI0" }
+          : String(url).includes("/share-unlock/confirm")
+            ? { ok: true, outcome: "CONFIRMED", unlocked: true }
+            : { ok: true };
+      return { ok: true, json: async () => body };
+    });
+    const share = vi.fn().mockImplementation(
+      () => new Promise((_, reject) => window.setTimeout(() => reject(new DOMException("x", "AbortError")), 9_000)),
+    );
+    Object.assign(navigator, { share });
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) =>
+        ({ matches: query.includes("coarse"), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), onchange: null, dispatchEvent: vi.fn() }) as unknown as MediaQueryList,
+    });
+    render(
+      <ToastProvider>
+        <TranslatorCard translator={translator} shareGate={{ enabled: true, freeResults: 1, passHours: 4 }} />
+      </ToastProvider>,
+    );
+    await user.type(screen.getByRole("textbox", { name: /input/i }), "hello");
+    await user.click(screen.getAllByRole("button", { name: /^translate$/i })[0]);
+    await waitFor(() => expect(screen.getByLabelText("Output text")).toHaveValue("Most splendid greetings"));
+    await user.click(screen.getAllByRole("button", { name: /^translate$/i })[0]);
+    await user.click(await screen.findByRole("button", { name: /reveal|unblur|feed the hamster|pin it/i }));
+    vi.advanceTimersByTime(10_000);
+    await waitFor(() => expect(screen.getByLabelText("Output text")).toHaveValue("Most splendid greetings"));
+    vi.useRealTimers();
     Object.assign(navigator, { share: undefined });
     Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: undefined });
   });
