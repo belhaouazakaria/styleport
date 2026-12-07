@@ -1,6 +1,6 @@
 import { AdminTopbar } from "@/components/admin/admin-topbar";
 import { SHARE_METHOD_LABELS, getShareEventStats, type ShareBreakdownRow, type ShareMethod } from "@/lib/share-events";
-import { getShareUnlockStats } from "@/lib/share-unlock/service";
+import { getGateEventCounts, getShareUnlockStats } from "@/lib/share-unlock/service";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +59,7 @@ function time(ms: number) {
 }
 
 export default async function AdminSharesPage() {
-  const [stats, gate] = await Promise.all([getShareEventStats(), getShareUnlockStats()]);
+  const [stats, gate, gateEvents] = await Promise.all([getShareEventStats(), getShareUnlockStats(), getGateEventCounts().catch(() => null)]);
   const peak = Math.max(1, ...stats.daily.map((day) => day.shares));
 
   return (
@@ -134,16 +134,18 @@ export default async function AdminSharesPage() {
 
         <Card
           title="Share to reveal (Pinterest)"
-          note="Visitors asked to share before a locked result. Confirmed means they left for at least 8 seconds and came back. Turn it on or off in Settings."
+          note="Shown = a locked result was displayed. Started = they tapped share. Confirmed = they left for at least 8 seconds and came back. Skipped = they moved on to a new result without sharing. Shown and Skipped count from the day this update went live. Turn it on or off in Settings."
         >
           <div className="overflow-x-auto">
             <table className="w-full min-w-[360px] text-left text-sm">
               <thead className="text-xs text-muted-ink">
                 <tr>
                   <th className="p-2">Period</th>
+                  <th className="p-2 text-right">Shown</th>
+                  <th className="p-2 text-right">Skipped</th>
                   <th className="p-2 text-right">Started</th>
                   <th className="p-2 text-right">Confirmed</th>
-                  <th className="p-2 text-right">Completion</th>
+                  <th className="p-2 text-right">Shared / shown</th>
                 </tr>
               </thead>
               <tbody>
@@ -151,14 +153,17 @@ export default async function AdminSharesPage() {
                   ["Today", gate.today],
                   ["Last 7 days", gate.week],
                   ["Last 30 days", gate.month],
-                ].map(([label, row]) => {
+                ].map(([label, row], index) => {
                   const r = row as { started: number; confirmed: number };
+                  const g = gateEvents ? [gateEvents.today, gateEvents.week, gateEvents.month][index] : null;
                   return (
                     <tr key={label as string} className="border-t border-border">
                       <td className="p-2 font-medium">{label as string}</td>
+                      <td className="p-2 text-right">{g ? g.shown : "-"}</td>
+                      <td className="p-2 text-right">{g ? g.skipped : "-"}</td>
                       <td className="p-2 text-right">{r.started}</td>
                       <td className="p-2 text-right font-semibold">{r.confirmed}</td>
-                      <td className="p-2 text-right">{r.started > 0 ? `${Math.round((r.confirmed / r.started) * 100)}%` : "-"}</td>
+                      <td className="p-2 text-right">{g && g.shown > 0 ? `${Math.round((r.confirmed / g.shown) * 100)}%` : "-"}</td>
                     </tr>
                   );
                 })}
