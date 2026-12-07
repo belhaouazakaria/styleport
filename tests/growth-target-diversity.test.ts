@@ -54,3 +54,12 @@ describe("Pin idea diversity", () => {
     expect(ordered).toEqual(["knight-translator", "pirate-translator", "animal-translator"]);
   });
 });
+
+describe("generic one-word topics", () => {
+  it("do not block longer, different ideas", () => {
+    const existing = [topicTokens("Anime Translator"), topicTokens("Slang Translator")];
+    expect(isNearDuplicateTopic("Sus Anime Translator", existing)).toBe(false);
+    expect(isNearDuplicateTopic("1955 Slang Translator", existing)).toBe(false);
+    expect(isNearDuplicateTopic("Anime Style Speech Translator", existing)).toBe(true);
+  });
+});
