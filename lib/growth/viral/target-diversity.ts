@@ -40,6 +40,10 @@ export function isNearDuplicateTopic(title: string, existing: string[][]): boole
     const smaller = Math.min(mine.size, theirs.size);
     const larger = Math.max(mine.size, theirs.size);
     // Same words, or one name fully contained in the other with at most one extra word.
+    // A one-word topic ("Anime", "Slang") is too generic to cover a longer
+    // name: it only counts when the other name is the same single word.
+    // Otherwise a growing catalog of broad topics blocks every new idea.
+    if (smaller === 1 && larger > 1) return false;
     return shared === smaller && larger - smaller <= 1;
   });
 }

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { readDailyRotation } from "@/lib/growth/portfolio/daily-rotation-store";
 import { rateSourceTranslator } from "@/lib/growth/viral/rating";
 import { prepareOriginalSourcePinDraft } from "@/lib/growth/viral/source-publishing";
+import { namesThirdPartyIp } from "@/lib/growth/viral/third-party-ip";
 import { isNearDuplicateTopic, topicTokens } from "@/lib/growth/viral/target-diversity";
 
 /** Most concepts one run may try (each failed image attempt reserves a 30c envelope). */
@@ -106,6 +107,7 @@ export async function prepareDailySourceCreativeDrafts(
     })
   ).flatMap((t) => [topicTokens(t.name), topicTokens(t.slug)]);
   const ranked = concepts
+    .filter((concept) => !namesThirdPartyIp(concept.title))
     .filter((concept) => !isNearDuplicateTopic(concept.title, ownTopics))
     .map((concept) => ({
       ...concept,

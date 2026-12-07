@@ -80,3 +80,24 @@ describe("anythingtranslate source share", () => {
     expect(reasonCode(new GrowthBudgetBlockedError("IMAGE_PROVIDER_REJECTED"))).toBe("IMAGE_PROVIDER_REJECTED");
   });
 });
+
+describe("third-party franchise concepts", () => {
+  it("are recognised before any image spend", async () => {
+    const { namesThirdPartyIp } = await import("@/lib/growth/viral/third-party-ip");
+    for (const t of ["Spongebob My Eyes Meme Generator Translator", "Toy Story Everywhere Meme Text Generator Translator", "Woody And Buzz Pointing Meme Translator", "Spunch Bop Meme Translator".replace("Spunch Bop", "Sonic Spunch Bop")])
+      expect(namesThirdPartyIp(t)).toBe(true);
+    for (const t of ["Pirate Slang Translator", "1955 Slang Translator", "Victorian Vampire Translator"])
+      expect(namesThirdPartyIp(t)).toBe(false);
+  });
+
+  it("are never sent to the image provider", async () => {
+    mocks.prisma.growthViralConcept.findMany.mockResolvedValue([
+      concept("aaaaaaaaaa1", "Spongebob Meme Translator"),
+      concept("aaaaaaaaaa2", "Pirate Slang Translator"),
+    ]);
+    mocks.prepare.mockResolvedValue({ id: "draft" });
+    await prepareDailySourceCreativeDrafts(new Date("2026-12-07T10:00:00Z"), true);
+    expect(mocks.prepare).toHaveBeenCalledTimes(1);
+    expect(mocks.prepare).toHaveBeenCalledWith("aaaaaaaaaa2", null);
+  });
+});
