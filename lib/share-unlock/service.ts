@@ -13,6 +13,38 @@ import { SHARE_MAX_PENDING_MS, SHARE_MIN_AWAY_MS, type ShareChannel } from "./co
  */
 export const SHARE_KEY_PREFIX = "share-unlock:";
 
+/** Locked results shown, and locked results the visitor moved past without sharing. One row each. */
+export const GATE_EVENT_PREFIX = "share-gate:";
+export type GateEventKind = "shown" | "skipped";
+
+export async function recordGateEvent(input: { slug: string; kind: GateEventKind; now?: Date }) {
+  const at = (input.now ?? new Date()).getTime();
+  const key = `${GATE_EVENT_PREFIX}${pad(at)}:${randomBytes(6).toString("hex")}`;
+  await prisma.appSetting.create({ data: { key, value: { slug: input.slug, kind: input.kind } as Prisma.InputJsonObject } });
+}
+
+export async function getGateEventCounts(now = new Date()) {
+  const nowMs = now.getTime();
+  const DAY = 86_400_000;
+  const rows = await prisma.appSetting.findMany({
+    where: { key: { gte: `${GATE_EVENT_PREFIX}${pad(nowMs - 30 * DAY)}`, lt: `${GATE_EVENT_PREFIX}${pad(nowMs + DAY)}` } },
+    select: { key: true, value: true },
+    take: 50_000,
+  });
+  const startOfToday = Math.floor(nowMs / DAY) * DAY;
+  const empty = () => ({ shown: 0, skipped: 0 });
+  const out = { today: empty(), week: empty(), month: empty() };
+  for (const row of rows) {
+    const at = Number(row.key.slice(GATE_EVENT_PREFIX.length).split(":")[0]);
+    const kind = (row.value as { kind?: string } | null)?.kind;
+    if (!Number.isFinite(at) || (kind !== "shown" && kind !== "skipped")) continue;
+    out.month[kind] += 1;
+    if (nowMs - at < 7 * DAY) out.week[kind] += 1;
+    if (at >= startOfToday) out.today[kind] += 1;
+  }
+  return out;
+}
+
 export type ConfirmOutcome = "CONFIRMED" | "TOO_EARLY" | "EXPIRED" | "ALREADY" | "UNKNOWN";
 
 interface ShareValue {

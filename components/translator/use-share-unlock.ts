@@ -33,6 +33,20 @@ function readGate(): GateState {
   }
 }
 
+function postGateEvent(translatorSlug: string, kind: "shown" | "skipped") {
+  try {
+    void fetch("/api/share-unlock/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ translatorSlug, kind }),
+      keepalive: true,
+      cache: "no-store",
+    }).catch(() => undefined);
+  } catch {
+    // Analytics only.
+  }
+}
+
 async function postJson(url: string, body: unknown) {
   const response = await fetch(url, {
     method: "POST",
@@ -83,11 +97,15 @@ export function useShareUnlock(options: {
   const registerFreshResult = useCallback(
     (output: string) => {
       if (isInAppBrowser()) return false;
-      const next = registerResult(readGate(), config, output, Date.now());
+      const before = readGate();
+      // A locked result replaced by a new one means the visitor moved on without sharing.
+      if (before.lockedOutput !== null && before.lockedOutput !== output) postGateEvent(translatorSlug, "skipped");
+      const next = registerResult(before, config, output, Date.now());
       commit(next);
       setStatus("idle");
       if (next.lockedOutput !== null) {
         trackGrowthEvent("share_gate_shown", { translator_slug: translatorSlug });
+        postGateEvent(translatorSlug, "shown");
         return true;
       }
       return false;
