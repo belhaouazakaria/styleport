@@ -4,7 +4,20 @@ const m = vi.hoisted(() => {
   const state = { ledger: new Map<string, Record<string, unknown>>(), conversions: new Map<string, Record<string, unknown>>(), decisions: 0 };
   const candidates = vi.fn();
   const translators = vi.fn();
+  const appSetting = {
+    findUnique: vi.fn(async ({ where }: { where: { key: string } }) => {
+      const value = state.ledger.get(where.key); return value ? { key: where.key, value: structuredClone(value) } : null; }),
+    upsert: vi.fn(async ({ where, create, update }: { where: { key: string }; create: { value: Record<string, unknown> }; update: { value: Record<string, unknown> } }) => {
+      state.ledger.set(where.key, structuredClone(state.ledger.has(where.key) ? update.value : create.value)); return {}; }),
+    update: vi.fn(async ({ where, data }: { where: { key: string }; data: { value: Record<string, unknown> } }) => {
+      state.ledger.set(where.key, structuredClone(data.value)); return {}; }),
+    updateMany: vi.fn(async ({ where, data }: { where: { key: string; value: { equals: string } }; data: { value: Record<string, unknown> } }) => {
+      const cur = state.ledger.get(where.key);
+      if (cur && cur.status === where.value.equals) { state.ledger.set(where.key, structuredClone(data.value)); return { count: 1 }; }
+      return { count: 0 }; }),
+  };
   const tx = {
+    appSetting, growthPinterestPin: { update: vi.fn(async () => ({})) }, growthActivity: { create: vi.fn(async () => ({})) },
     $executeRaw: vi.fn(async () => 1),
     growthViralConversion: {
       findUnique: vi.fn(async ({ where }: { where: { conceptId: string } }) => state.conversions.get(where.conceptId) ?? null),
@@ -19,17 +32,7 @@ const m = vi.hoisted(() => {
     growthDecision: { findUnique: vi.fn(async () => null) },
     growthPinterestPin: { update: vi.fn(async () => ({})) },
     growthActivity: { create: vi.fn(async () => ({})) },
-    growthWinnerSwap: {
-      findUnique: vi.fn(async ({ where }: { where: { pinterestPinId: string } }) => state.ledger.get(where.pinterestPinId) ?? null),
-      upsert: vi.fn(async ({ where, create }: { where: { pinterestPinId: string }; create: Record<string, unknown> }) => {
-        const row = state.ledger.get(where.pinterestPinId) ?? { id: "L-" + where.pinterestPinId, status: "DETECTED", ...create };
-        state.ledger.set(where.pinterestPinId, row); return row; }),
-      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
-        for (const [k, v] of state.ledger) if (v.id === where.id) { Object.assign(v, data); state.ledger.set(k, v); return v; } return {}; }),
-      updateMany: vi.fn(async ({ where, data }: { where: { id: string; status: { notIn: string[] } }; data: Record<string, unknown> }) => {
-        for (const v of state.ledger.values()) if (v.id === where.id && !where.status.notIn.includes(String(v.status))) { Object.assign(v, data); return { count: 1 }; } return { count: 0 }; }),
-    },
-    appSetting: { findUnique: vi.fn(async () => null) },
+    appSetting,
   };
   return { state, candidates, translators, prisma };
 });
@@ -120,7 +123,7 @@ describe("runWinnerSwap", () => {
     const d = deps();
     const r = await runWinnerSwap(d, { dryRun: true });
     expect(r.items[0].outcome).toBe("DRY_RUN_WOULD_SWAP");
-    expect(m.prisma.growthWinnerSwap.upsert).not.toHaveBeenCalled();
+    expect(m.prisma.appSetting.upsert).not.toHaveBeenCalled();
     expect(d.updatePinLink).not.toHaveBeenCalled();
   });
   it("keeps the ledger retryable when Pinterest rejects the edit", async () => {

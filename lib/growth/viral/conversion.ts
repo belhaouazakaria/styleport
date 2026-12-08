@@ -1,3 +1,4 @@
+import { ledgerFind } from "@/lib/growth/winners/ledger";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { classifyViralOpportunity, type ViralPinMetrics } from "./winners";
@@ -247,7 +248,7 @@ export async function assertViralConversionEligible(
   const marker = conversion.evidence as { winnerSwap?: unknown; sourcePinterestPinId?: unknown } | null;
   if (marker?.winnerSwap === true && typeof marker.sourcePinterestPinId === "string") {
     // Daily-metric winner (GrowthWinnerSwap ledger) instead of the legacy observation chain.
-    const ledger = await tx.growthWinnerSwap.findUnique({ where: { pinterestPinId: marker.sourcePinterestPinId } });
+    const ledger = await ledgerFind(marker.sourcePinterestPinId, tx);
     if (!ledger) throw Error("VIRAL_CONVERSION_EVIDENCE_NO_LONGER_QUALIFIED");
     return;
   }
