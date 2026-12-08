@@ -400,6 +400,14 @@ async function updateFailure(decisionId: string, status: GrowthDecisionStatus, r
   });
 }
 
+async function recordQualityDiagnostics(decisionId: string, diagnostics: { code: string; path?: string; message?: string }[]) {
+  // Diagnosability only: which validation rules rejected the generated draft.
+  try {
+    const row = await prisma.growthDecision.findUnique({ where: { id: decisionId }, select: { actualOutcome: true } });
+    const base = row?.actualOutcome && typeof row.actualOutcome === "object" && !Array.isArray(row.actualOutcome) ? row.actualOutcome as Record<string, unknown> : {};
+    await prisma.growthDecision.update({ where: { id: decisionId }, data: { actualOutcome: json({ ...base, qualityDiagnostics: diagnostics.slice(0, 12).map(item => ({ code: String(item.code).slice(0, 60), path: item.path ? String(item.path).slice(0, 60) : undefined, message: item.message ? String(item.message).slice(0, 160) : undefined })) }) } });
+  } catch { /* never mask the real failure */ }
+}
 async function persistGenerationMetadata(decisionId: string, attempts: TranslatorGenerationMetadata[]) {
   if (!attempts.length) return;
   const metadata = aggregateGenerationMetadata(attempts);
@@ -517,6 +525,7 @@ async function executeTranslatorDecisionAttempt(
   let quality = validateTranslatorQuality(input, { activeCategoryIds, previous: prepared.current ? snapshotToTranslatorInput(prepared.current.snapshot) : null });
   if (!quality.valid) {
     if (repairAttempted) {
+      await recordQualityDiagnostics(decisionId, quality.diagnostics);
       await updateFailure(decisionId, GrowthDecisionStatus.FAILED_TERMINAL, "QUALITY_VALIDATION_FAILED");
       return { decision: await prisma.growthDecision.findUniqueOrThrow({ where: { id: decisionId } }), reused: false, blocked: true };
     }
@@ -537,6 +546,7 @@ async function executeTranslatorDecisionAttempt(
     }
   }
   if (!quality.valid) {
+    await recordQualityDiagnostics(decisionId, quality.diagnostics);
     await updateFailure(decisionId, GrowthDecisionStatus.FAILED_TERMINAL, "QUALITY_VALIDATION_FAILED");
     return { decision: await prisma.growthDecision.findUniqueOrThrow({ where: { id: decisionId } }), reused: false, blocked: true };
   }
