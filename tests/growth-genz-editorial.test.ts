@@ -1,3 +1,5 @@
+// Legacy-behaviour suite: the reversible design restriction is exercised in growth-design-policy.test.ts.
+process.env.GROWTH_PIN_DESIGN_RESTRICTION = "off";
 // @vitest-environment node
 import { existsSync } from "node:fs";
 import path from "node:path";

@@ -1,3 +1,4 @@
+import { pinDesignRestrictionEnabled } from "@/lib/growth/creative/design-policy";
 import { mainPinDesignDefault } from "@/lib/growth/creative/genz-editorial";
 import { generateGenZEditorial } from "@/lib/growth/creative/genz-generation";
 import type { CreativePublicationRole } from "@/lib/growth/creative/account-direction";
@@ -124,11 +125,12 @@ export async function createOriginalSourceAsset(
   publicationRole?: CreativePublicationRole,
 ) {
   const copy = originalSourceCreativeCopy(topic, sourceUrl);
+  const restricted = pinDesignRestrictionEnabled();
   const mainGenZEnabled =
     process.env.GROWTH_GENZ_AI_IMAGE_ENABLED === "true" &&
-    publicationRole === "SAYTWIST" &&
-    mainPinDesignDefault() === "genz_editorial";
-  if (!mainGenZEnabled && process.env.GROWTH_AI_IMAGE_ENABLED !== "true")
+    (restricted || publicationRole === "SAYTWIST") &&
+    (restricted || mainPinDesignDefault() === "genz_editorial");
+  if (!mainGenZEnabled && (restricted || process.env.GROWTH_AI_IMAGE_ENABLED !== "true"))
     throw Error("SOURCE_AI_DESIGN_REQUIRED");
   if (mainGenZEnabled) {
     const rendered = await generateGenZEditorial({ name: copy.topic, description: copy.description, purpose: "A SayTwist language-style discovery. Depict the translator's identity without inventing a transformation example." }, new OpenAICreativeImageProvider(attemptId), {}, undefined, true);

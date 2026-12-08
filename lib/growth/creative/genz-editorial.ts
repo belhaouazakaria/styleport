@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pinDesignRestrictionEnabled } from "./design-policy";
 
 export const GENZ_EDITORIAL_KEY = "genz-editorial";
 export const GENZ_EDITORIAL_VERSION = "genz_editorial_v2";
@@ -21,6 +22,8 @@ export function mainPinDesignDefault(): PinDesignStyle {
   return value;
 }
 export function resolvePinDesignStyle(role: string | null | undefined, explicit?: PinDesignStyle, mainDefault: PinDesignStyle = "genz_editorial"): PinDesignStyle {
+  // Design restriction: Gen-Z Editorial is the default on every account.
+  if (pinDesignRestrictionEnabled()) return "genz_editorial";
   if (explicit === "genz_editorial" && role !== "SAYTWIST") throw Error("Gen-Z Editorial is available only for the main SayTwist account.");
   return explicit ?? (role === "SAYTWIST" ? mainDefault : "legacy");
 }

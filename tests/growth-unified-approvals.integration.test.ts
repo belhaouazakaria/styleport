@@ -1290,7 +1290,9 @@ suite("Unified owner consent with PostgreSQL 18", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
-  it("restricts Gen-Z review account choices to Main without altering legacy choices", async () => {
+  it("restricts Gen-Z review account choices to Main without altering legacy choices (design restriction off)", async () => {
+    // The pin design restriction (default on) allows Gen-Z on every account; this test pins the legacy rule.
+    vi.stubEnv("GROWTH_PIN_DESIGN_RESTRICTION", "off");
     const { review, candidate } = await fixture();
     const main = await prisma.growthPinterestAccount.findUniqueOrThrow({ where: { id: candidate.accountId! } });
     try {
@@ -1304,6 +1306,7 @@ suite("Unified owner consent with PostgreSQL 18", () => {
       await expect(replaceReviewPlan({ requestId: review.id, action: "PLAN_ACCOUNT", value: other.value }, config.ownerUserId)).rejects.toThrow("CHOICE_UNAVAILABLE");
       expect(await prisma.growthPinPublication.count({ where: { candidateId: candidate.id } })).toBe(0);
     } finally {
+      vi.unstubAllEnvs();
       await prisma.growthPinterestAccount.update({ where: { id: main.id }, data: { apiEnvironment: main.apiEnvironment } });
     }
   });
