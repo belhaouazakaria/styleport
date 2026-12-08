@@ -1,3 +1,5 @@
+// Legacy-behaviour suite: the reversible design restriction is exercised in growth-design-policy.test.ts.
+process.env.GROWTH_PIN_DESIGN_RESTRICTION = "off";
 import { GrowthCreativeArchetype, GrowthCreativeDestinationKind, GrowthJobStatus } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

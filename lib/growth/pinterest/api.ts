@@ -1,6 +1,6 @@
 
 import { GrowthPinterestConnectionStatus } from "@prisma/client";
-import type { z } from "zod";
+import { z } from "zod";
 
 import { NonRetryableGrowthJobError, RetryableGrowthJobError } from "@/lib/growth/errors";
 import { requirePinterestConfiguration } from "@/lib/growth/pinterest/config";
@@ -252,6 +252,44 @@ export async function createPinterestPin(params: { accountId: string; boardId: s
   const parsed = pinterestCreatePinResponseSchema.safeParse(raw);
   if (!parsed.success) throw new PinterestCreateAmbiguousError("Pinterest Create Pin returned an invalid potentially successful response.", metadata);
   return { data: parsed.data, rateLimit: metadata };
+}
+
+/** Live destination link of one owned Pin (one budgeted GET). Used to avoid
+ * touching Pins whose link was already changed by hand. */
+export async function getPinterestPinLink(params: { accountId: string; pinterestPinId: string; fetchImpl?: typeof fetch }) {
+  if (!/^\d+$/.test(params.pinterestPinId)) throw new NonRetryableGrowthJobError("Invalid Pinterest Pin identifier.");
+  const { data } = await authenticatedPinterestGet({
+    accountId: params.accountId, path: `/pins/${params.pinterestPinId}`,
+    responseName: "Pin response", schema: z.object({ link: z.string().nullable().optional() }).passthrough(),
+    fetchImpl: params.fetchImpl,
+  });
+  return data.link ?? null;
+}
+
+/** Idempotent destination-link edit of an owned Pin (PATCH /pins/{id}).
+ * Setting the same link twice is harmless, so a retry after an ambiguous
+ * outcome cannot duplicate anything. Counts against the shared Pinterest budget. */
+export async function updatePinterestPinLink(params: { accountId: string; pinterestPinId: string; link: string; fetchImpl?: typeof fetch }) {
+  if (!/^\d+$/.test(params.pinterestPinId)) throw new NonRetryableGrowthJobError("Invalid Pinterest Pin identifier.");
+  let parsedLink: URL;
+  try { parsedLink = new URL(params.link); } catch { throw new NonRetryableGrowthJobError("Invalid Pin link."); }
+  if (parsedLink.protocol !== "https:") throw new NonRetryableGrowthJobError("Invalid Pin link.");
+  const config = requirePinterestConfiguration();
+  const accessToken = await getValidPinterestAccessToken(params.accountId, params.fetchImpl);
+  const response = await budgetedPinterestFetch(`${config.apiBaseUrl}/pins/${params.pinterestPinId}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify({ link: parsedLink.href }),
+    signal: AbortSignal.timeout(15_000),
+  }, params.fetchImpl || fetch);
+  const raw: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = pinterestApiError(response, raw);
+    if (response.status === 401 || response.status === 403) return throwAuthenticatedPinterestError(params.accountId, error);
+    if (response.status === 429) throw new PinterestRateLimitError("Pinterest rate limit reached.", error.retryAfterMs, rateLimitMetadata(response.headers));
+    throw error;
+  }
+  return { rateLimit: rateLimitMetadata(response.headers), link: typeof (raw as { link?: unknown } | null)?.link === "string" ? (raw as { link: string }).link : null };
 }
 
 function organicAnalyticsQuery(range: { startDate: string; endDate: string }, metrics: readonly string[]) {

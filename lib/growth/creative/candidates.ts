@@ -1,3 +1,4 @@
+import { pinDesignRestrictionEnabled } from "./design-policy";
 import { GENZ_EDITORIAL_KEY, GENZ_EDITORIAL_VERSION, genzHeadline, buildGenZHeadline, genzTypographySchema, resolvePinDesignStyle, mainPinDesignDefault } from "./genz-editorial";
 import { loadUprightFont } from "./genz-font";
 import { layoutGenZHeadline } from "./genz-renderer";
@@ -559,7 +560,10 @@ export async function enqueueCreativeGeneration(
 ) {
   const request = creativeGenerationRequestSchema.parse(input);
   const explicitArchetype = typeof input === "object" && input !== null && "archetype" in input && typeof input.archetype === "string";
-  const explicitLegacy = request.designStyle === "legacy" || (!request.designStyle && explicitArchetype && !options.useAccountDefaultStyle);
+  // Restricted designs: legacy rendering is allowed ONLY for the Translator poster.
+  const explicitLegacy = pinDesignRestrictionEnabled()
+    ? request.archetype === GrowthCreativeArchetype.V1_CONTROL && explicitArchetype && request.designStyle !== "genz_editorial"
+    : request.designStyle === "legacy" || (!request.designStyle && explicitArchetype && !options.useAccountDefaultStyle);
   const account = !explicitLegacy && request.accountId ? await prisma.growthPinterestAccount.findUnique({ where: { id: request.accountId }, select: { publicationRole: true } }) : null;
   const designStyle = explicitLegacy ? "legacy" : resolvePinDesignStyle(account?.publicationRole, request.designStyle, mainPinDesignDefault());
   let fontChecksum: string | undefined;

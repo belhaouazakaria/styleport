@@ -1,3 +1,4 @@
+import { pinDesignRestrictionEnabled } from "@/lib/growth/creative/design-policy";
 import { sourceUsesGenZ } from "@/lib/growth/creative/genz-account-scope";
 import { prisma } from "@/lib/prisma";
 import { readDailyRotation } from "@/lib/growth/portfolio/daily-rotation-store";
@@ -15,7 +16,7 @@ export async function prepareSourceReviewAutomatically(
   });
   if (!draft.title || draft.status !== "PLANNED" || draft.channel !== "SOURCE")
     throw Error("SOURCE_REVIEW_NOT_PLANNED");
-  const mainOnly = await sourceUsesGenZ(draft.id);
+  const mainOnly = !pinDesignRestrictionEnabled() && await sourceUsesGenZ(draft.id);
   for (let offset = 0; offset < 7; offset++) {
     const day = new Date(now.getTime() + offset * 86400000);
     const rotation = await readDailyRotation(day);

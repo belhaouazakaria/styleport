@@ -244,6 +244,13 @@ export async function assertViralConversionEligible(
     where: { decisionId },
   });
   if (!conversion) return; // Ordinary Phase 8 decisions retain their own guards.
+  const marker = conversion.evidence as { winnerSwap?: unknown; sourcePinterestPinId?: unknown } | null;
+  if (marker?.winnerSwap === true && typeof marker.sourcePinterestPinId === "string") {
+    // Daily-metric winner (GrowthWinnerSwap ledger) instead of the legacy observation chain.
+    const ledger = await tx.growthWinnerSwap.findUnique({ where: { pinterestPinId: marker.sourcePinterestPinId } });
+    if (!ledger) throw Error("VIRAL_CONVERSION_EVIDENCE_NO_LONGER_QUALIFIED");
+    return;
+  }
   const program = await tx.growthViralProgramSettings.findUnique({
     where: { id: "global" },
   });

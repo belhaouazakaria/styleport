@@ -10,6 +10,10 @@ import {
   CREATIVE_EXPERIMENT_VERSION,
   CREATIVE_LAB_VERSION,
 } from "@/lib/growth/creative/constants";
+import {
+  isArchetypeAllowedByDesignPolicy,
+  pinDesignRestrictionEnabled,
+} from "@/lib/growth/creative/design-policy";
 
 const identifier = z
   .string()
@@ -21,6 +25,14 @@ const selectableCreativeArchetypes = new Set<string>([
   GrowthCreativeArchetype.MINIMAL_STATEMENT,
   GrowthCreativeArchetype.BEFORE_AFTER,
 ]);
+function archetypeSelectable(archetype: string) {
+  // Restricted mode: the Translator poster (V1_CONTROL) or the neutral
+  // MINIMAL_STATEMENT placeholder, which always renders as Gen-Z Editorial.
+  return pinDesignRestrictionEnabled()
+    ? isArchetypeAllowedByDesignPolicy(archetype) ||
+      archetype === GrowthCreativeArchetype.MINIMAL_STATEMENT
+    : selectableCreativeArchetypes.has(archetype);
+}
 
 const creativeGenerationFields = {
   targetKind: z.nativeEnum(GrowthCreativeDestinationKind),
@@ -61,7 +73,7 @@ export const creativeGenerationRequestSchema = z
   .strict()
   .superRefine((value, context) => {
     validateCreativeGenerationPair(value, context);
-    if (!selectableCreativeArchetypes.has(value.archetype)) {
+    if (!archetypeSelectable(value.archetype)) {
       context.addIssue({
         code: "custom",
         path: ["archetype"],

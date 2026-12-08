@@ -1,4 +1,5 @@
 import { assertPublicationSpacing } from "@/lib/growth/approvals/spacing";
+import { pinDesignRestrictionEnabled } from "@/lib/growth/creative/design-policy";
 import { sourceUsesGenZ } from "@/lib/growth/creative/genz-account-scope";
 import {
   GrowthActivityActorKind, GrowthPublicationStatus, Prisma,
@@ -185,7 +186,7 @@ export async function approveOriginalSourcePin(
         !board?.isActive || board.accountId !== input.accountId) {
       throw Error("SOURCE_APPROVAL_ACCOUNT_UNAVAILABLE");
     }
-    if (account.publicationRole !== "SAYTWIST" && await sourceUsesGenZ(draft.id, tx)) throw Error("Gen-Z Editorial belongs only to the main SayTwist account.");
+    if (!pinDesignRestrictionEnabled() && account.publicationRole !== "SAYTWIST" && await sourceUsesGenZ(draft.id, tx)) throw Error("Gen-Z Editorial belongs only to the main SayTwist account.");
     await assertPublicationSpacing(tx, scheduled);
     const rotation = await readDailyRotation(scheduled, tx);
     assertActiveRotationAccount(rotation, input.accountId);

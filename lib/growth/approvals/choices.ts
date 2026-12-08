@@ -1,3 +1,4 @@
+import { pinDesignRestrictionEnabled } from "@/lib/growth/creative/design-policy";
 import { sourceUsesGenZ } from "@/lib/growth/creative/genz-account-scope";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -51,9 +52,9 @@ export async function readReviewChoices(
     orderBy: { id: "asc" },
     take: 4,
   });
-  const mainOnly = review.kind === "NATIVE_PIN"
+  const mainOnly = !pinDesignRestrictionEnabled() && (review.kind === "NATIVE_PIN"
     ? (await reader.growthPinCandidate.findUnique({ where: { id: review.subjectId }, select: { rendererKey: true } }))?.rendererKey === "genz-editorial"
-    : await sourceUsesGenZ(review.subjectId, reader);
+    : await sourceUsesGenZ(review.subjectId, reader));
   const eligible = accounts.filter(a => !mainOnly || a.publicationRole === "SAYTWIST").filter((a) =>
     ROTATION_ROLES.includes(
       (a.activeRole ?? a.publicationRole) as (typeof ROTATION_ROLES)[number],
