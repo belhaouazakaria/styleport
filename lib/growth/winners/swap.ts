@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { ledgerClaim, ledgerFind, ledgerUpdate, ledgerUpsert } from "./ledger";
 import { normalizeTranslatorConcept } from "@/lib/growth/viral/niche";
 import {
   TRANSLATOR_AUTOPILOT_VERSION, TRANSLATOR_DEDUPE_VERSION, TRANSLATOR_QUALITY_VERSION,
@@ -116,7 +117,7 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
     const base = { pinterestPinId: c.pinterestPinId, title: c.title, account: c.accountName,
       impressions: c.impressions, saves: c.saves, outboundClicks: c.outboundClicks };
     try {
-      const prior = await prisma.growthWinnerSwap.findUnique({ where: { pinterestPinId: c.pinterestPinId } });
+      const prior = await ledgerFind(c.pinterestPinId);
       if (prior?.status === "LINK_SWAPPED" || prior?.status === "SKIPPED_ALREADY_SWAPPED") {
         result.items.push({ ...base, outcome: "ALREADY_DONE", translatorSlug: prior.translatorSlug }); continue;
       }
@@ -137,14 +138,12 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
           detail: match ? (match.isActive ? "existing active translator" : "existing draft translator") : "translator would be created" });
         continue;
       }
-      const ledger = await prisma.growthWinnerSwap.upsert({
-        where: { pinterestPinId: c.pinterestPinId },
-        create: { pinterestPinId: c.pinterestPinId, accountId: c.accountId, conceptId: c.conceptId,
-          conceptKey: key, sourceUrl: (c.conceptSourceUrl ?? c.destinationUrl).slice(0, 512),
-          title: c.title?.slice(0, 200) ?? null, impressions: c.impressions, saves: c.saves,
-          outboundClicks: c.outboundClicks, windowDays: WINNER_WINDOW_DAYS, threshold, evidence },
-        update: { impressions: c.impressions, saves: c.saves, outboundClicks: c.outboundClicks, threshold },
-      });
+      const ledger = await ledgerUpsert(c.pinterestPinId, {
+        accountId: c.accountId, conceptId: c.conceptId,
+        conceptKey: key, sourceUrl: (c.conceptSourceUrl ?? c.destinationUrl).slice(0, 512),
+        title: c.title?.slice(0, 200) ?? null, impressions: c.impressions, saves: c.saves,
+        outboundClicks: c.outboundClicks, windowDays: WINNER_WINDOW_DAYS, threshold, evidence,
+      }, { impressions: c.impressions, saves: c.saves, outboundClicks: c.outboundClicks, threshold });
 
       let translator: TranslatorRow | null = match;
       if (!translator) {
@@ -157,10 +156,9 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
           if (decision?.translatorId) translator = await prisma.translator.findUnique({
             where: { id: decision.translatorId }, select: { id: true, name: true, slug: true, isActive: true } });
         }
-        await prisma.growthWinnerSwap.update({ where: { id: ledger.id },
-          data: { conversionId: conversion?.id ?? null,
+        await ledgerUpdate(ledger.id, { conversionId: conversion?.id ?? null,
             status: translator ? "TRANSLATOR_READY" : "CONVERSION_PREPARED",
-            lastErrorCode: conversion ? null : "NO_TRACKED_CONCEPT" } });
+            lastErrorCode: conversion ? null : "NO_TRACKED_CONCEPT" });
         if (!translator) {
           result.items.push({ ...base, outcome: "PREPARED_WAITING_FOR_TRANSLATOR",
             detail: conversion ? "translator creation handed to the budgeted executor" : "no tracked source concept" });
@@ -172,9 +170,9 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
         translator.isActive = await deps.activateTranslator(translator.id);
       }
       if (!translator.isActive) {
-        await prisma.growthWinnerSwap.update({ where: { id: ledger.id }, data: {
+        await ledgerUpdate(ledger.id, {
           translatorId: translator.id, translatorSlug: translator.slug, status: "TRANSLATOR_READY",
-          lastErrorCode: "TRANSLATOR_NOT_ACTIVE" } });
+          lastErrorCode: "TRANSLATOR_NOT_ACTIVE" });
         result.items.push({ ...base, outcome: "WAITING_FOR_ACTIVATION", translatorSlug: translator.slug }); continue;
       }
 
@@ -188,45 +186,43 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
         const live = await deps.readPinLink({ accountId: c.accountId, pinterestPinId: c.pinterestPinId }).catch(() => null);
         if (isOwnTranslatorUrl(live)) {
           // Already swapped (for example by hand): record it and never touch it again.
-          await prisma.$transaction([
-            prisma.growthPinterestPin.update({ where: { id: c.pinRowId }, data: { destinationUrl: live } }),
-            prisma.growthWinnerSwap.update({ where: { id: ledger.id }, data: {
+          await prisma.$transaction(async tx => {
+            await tx.growthPinterestPin.update({ where: { id: c.pinRowId }, data: { destinationUrl: live } });
+            await ledgerUpdate(ledger.id, {
               status: "SKIPPED_ALREADY_SWAPPED", translatorId: translator.id, translatorSlug: translator.slug,
-              newDestinationUrl: live, lastErrorCode: null } }),
-          ]);
+              newDestinationUrl: live, lastErrorCode: null }, tx);
+          });
           result.items.push({ ...base, outcome: "SKIPPED_ALREADY_SWAPPED", translatorSlug: translator.slug,
             detail: "live link already points to our translator" });
           continue;
         }
       }
       // Atomic claim so two runners can never PATCH the same Pin concurrently.
-      const claimed = await prisma.growthWinnerSwap.updateMany({
-        where: { id: ledger.id, status: { notIn: ["LINK_SWAPPED", "SWAPPING"] } },
-        data: { status: "SWAPPING", translatorId: translator.id, translatorSlug: translator.slug, newDestinationUrl: link },
-      });
-      if (claimed.count !== 1) { result.items.push({ ...base, outcome: "ALREADY_DONE" }); continue; }
+      const claimed = await ledgerClaim(ledger.id,
+        { status: "SWAPPING", translatorId: translator.id, translatorSlug: translator.slug, newDestinationUrl: link },
+        ["LINK_SWAPPED", "SWAPPING"]);
+      if (!claimed) { result.items.push({ ...base, outcome: "ALREADY_DONE" }); continue; }
       try {
         await deps.updatePinLink({ accountId: c.accountId, pinterestPinId: c.pinterestPinId, link });
       } catch (error) {
-        await prisma.growthWinnerSwap.update({ where: { id: ledger.id }, data: {
-          status: "TRANSLATOR_READY", lastErrorCode: (error instanceof Error ? error.name : "SWAP_FAILED").slice(0, 64) } });
+        await ledgerUpdate(ledger.id, {
+          status: "TRANSLATOR_READY", lastErrorCode: (error instanceof Error ? error.name : "SWAP_FAILED").slice(0, 64) });
         throw error;
       }
-      await prisma.$transaction([
-        prisma.growthPinterestPin.update({ where: { id: c.pinRowId }, data: { destinationUrl: link } }),
-        prisma.growthWinnerSwap.update({ where: { id: ledger.id }, data: {
-          status: "LINK_SWAPPED", linkSwappedAt: now, lastErrorCode: null } }),
-        prisma.growthActivity.create({ data: {
+      await prisma.$transaction(async tx => {
+        await tx.growthPinterestPin.update({ where: { id: c.pinRowId }, data: { destinationUrl: link } });
+        await ledgerUpdate(ledger.id, { status: "LINK_SWAPPED", linkSwappedAt: now.toISOString(), lastErrorCode: null }, tx);
+        await tx.growthActivity.create({ data: {
           actorKind: "SYSTEM", entityType: "GrowthWinnerSwap", entityId: ledger.id,
           action: "WINNER_TRANSLATOR_LINK_SWAPPED",
           correlationKey: "winner-swap:" + c.pinterestPinId,
           summary: { pinterestPinId: c.pinterestPinId, translatorSlug: translator.slug, link,
-            impressions: c.impressions, threshold } } }),
-      ]);
+            impressions: c.impressions, threshold } } });
+      });
       const sent = await deps.notify(
         `SayTwist winner Pin: "${(c.title || key).slice(0, 80)}" (${c.accountName ?? "account"}) reached ` +
         `${c.impressions} impressions. Translator ready and the Pin link now points to ${link}`).catch(() => false);
-      if (sent) await prisma.growthWinnerSwap.update({ where: { id: ledger.id }, data: { notifiedAt: now } });
+      if (sent) await ledgerUpdate(ledger.id, { notifiedAt: now.toISOString() });
       result.items.push({ ...base, outcome: "SWAPPED", translatorSlug: translator.slug });
     } catch (error) {
       result.items.push({ ...base, outcome: "FAILED", detail: error instanceof Error ? error.message.slice(0, 120) : "ERROR" });

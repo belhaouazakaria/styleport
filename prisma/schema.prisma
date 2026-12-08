@@ -2329,38 +2329,6 @@ model GrowthViralConversion {
   @@index([status, updatedAt])
 }
 
-/// One ledger row per Pin whose anythingtranslate source link was detected as a
-/// winner. The unique Pin id is the idempotency guard: a Pin is converted and
-/// link-swapped at most once.
-model GrowthWinnerSwap {
-  id                String    @id @default(cuid())
-  pinterestPinId    String    @unique @db.VarChar(191)
-  accountId         String
-  conceptId         String?
-  conceptKey        String    @db.VarChar(160)
-  sourceUrl         String    @db.VarChar(512)
-  title             String?   @db.VarChar(200)
-  impressions       Int
-  saves             Int       @default(0)
-  outboundClicks    Int       @default(0)
-  windowDays        Int
-  threshold         Int
-  status            String    @default("DETECTED") @db.VarChar(32)
-  conversionId      String?
-  translatorId      String?
-  translatorSlug    String?   @db.VarChar(120)
-  newDestinationUrl String?   @db.VarChar(512)
-  linkSwappedAt     DateTime?
-  notifiedAt        DateTime?
-  lastErrorCode     String?   @db.VarChar(64)
-  evidence          Json
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-
-  @@index([status, updatedAt])
-  @@index([conceptKey])
-}
-
 model GrowthAnalyticsCoverage {
   id               String   @id @default(cuid())
   source           String   @db.VarChar(24)
