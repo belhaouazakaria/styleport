@@ -14,6 +14,7 @@ import {
 
 import { prisma } from "@/lib/prisma";
 import { enqueueCreativeGeneration } from "@/lib/growth/creative/candidates";
+import { dailyPinConceptRequest } from "@/lib/growth/creative/design-policy";
 import { CREATIVE_LAB_VERSION } from "@/lib/growth/creative/constants";
 import { dispatchGrowthJob } from "@/lib/growth/handlers";
 import { claimGrowthJobs, completeGrowthJob, failGrowthJob, markGrowthJobRunning } from "@/lib/growth/jobs";
@@ -176,7 +177,7 @@ async function createOne(target: { id: string; slug: string; conversionId?: stri
   const request = {
     targetKind: GrowthCreativeDestinationKind.TRANSLATOR,
     targetId: target.id,
-    archetype: GrowthCreativeArchetype.BEFORE_AFTER,
+    ...dailyPinConceptRequest(),
     useAiExample: false, // Reuse verified saved before/after copy. Image is fully AI-generated.
     accountId,
     creativeModelVersion: CREATIVE_LAB_VERSION,
