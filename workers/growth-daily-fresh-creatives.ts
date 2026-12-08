@@ -336,6 +336,9 @@ async function main() {
     console.error("GROWTH_DAILY_FRESH=BLOCKED");
     console.error("GROWTH_DAILY_FRESH_STAGE=" + stage);
     console.error("GROWTH_DAILY_FRESH_REASON=" + reasonCode(error));
+    // Diagnostic only: a short, secret-scrubbed message so UNEXPECTED_ERROR is explainable.
+    const detail = (error instanceof Error ? error.name + ": " + error.message : "non-error").replace(/(sk-|Bearer\s+)[A-Za-z0-9._-]+/g, "$1***").replace(/\s+/g, " ").slice(0, 200);
+    console.error("GROWTH_DAILY_FRESH_DETAIL=" + detail);
     process.exitCode = 1;
   } finally {
     await prisma.$disconnect().catch(() => { process.exitCode = 1; });
