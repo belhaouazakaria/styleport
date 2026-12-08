@@ -119,6 +119,7 @@ it("uses Gen-Z only for the enabled Main account source design", async () => {
     {},
     undefined,
     true,
+    expect.objectContaining({ role: "SAYTWIST", decisionId: expect.stringMatching(/^gzhl-/) }),
   );
   expect(result).toMatchObject({
     designStyle: "genz_editorial",

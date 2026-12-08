@@ -3,6 +3,7 @@ import { GENZ_EDITORIAL_KEY, GENZ_EDITORIAL_VERSION, genzHeadline, buildGenZHead
 import { loadUprightFont } from "./genz-font";
 import { layoutGenZHeadline } from "./genz-renderer";
 import { generateGenZEditorial } from "./genz-generation";
+import { overlayDecisionId } from "./genz-headline";
 import {
   GrowthActivityActorKind,
   GrowthAssetGenerationKind,
@@ -1285,7 +1286,7 @@ export async function generateCreativeCandidate(
     if (!enabled) throw new NonRetryableGrowthJobError("Creative AI image generation is disabled.");
     const active = await prisma.growthSettings.findUnique({ where: { id: GROWTH_SETTINGS_ID }, select: { enabled: true } });
     if (!active?.enabled) throw new NonRetryableGrowthJobError("Growth is disabled before AI photography generation.");
-    const generated = await generateGenZEditorial({ name: target.displayName ?? target.title, description: target.excerpt, category: target.category, purpose: target.promptInstructions, tone: target.targetLabel }, options.aiProvider || new OpenAICreativeImageProvider(jobId || ""), { strokeWidthPercent: payload.strokeWidthPercent, webpQuality: payload.webpQuality }, payload.fontChecksum);
+    const generated = await generateGenZEditorial({ name: target.displayName ?? target.title, description: target.excerpt, category: target.category, purpose: target.promptInstructions, tone: target.targetLabel }, options.aiProvider || new OpenAICreativeImageProvider(jobId || ""), { strokeWidthPercent: payload.strokeWidthPercent, webpQuality: payload.webpQuality }, payload.fontChecksum, false, { role: creativeContext.account?.publicationRole, decisionId: overlayDecisionId([jobId || "", target.id, payload.accountId || ""]) });
     bytes = generated.png; webpBytes = generated.webp;
     generationKind = GrowthAssetGenerationKind.AI;
     aiMetadata = { provider: generated.metadata.provider, model: generated.metadata.model, responseId: generated.metadata.responseId ?? null, imageUnits: 1, estimatedCost: generated.metadata.estimatedCost ?? null };

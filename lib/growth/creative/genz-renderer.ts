@@ -34,14 +34,30 @@ function wrap(font: Font, words: string[], size: number, maximumLines: number, w
   return visit(0, maximumLines)?.lines ?? null;
 }
 export function layoutGenZHeadline(title: string, upright: UprightFont, raw: Partial<GenZTypography> = {}): GenZHeadlineLayout {
-  const config = genzTypographySchema.parse(raw), text = genzHeadline(title), words = text.split(" ");
+  // "\n" in the title marks deliberate line groups (e.g. a BEFORE/AFTER demo);
+  // each group is wrapped on its own. A plain title keeps the original layout.
+  const config = genzTypographySchema.parse(raw);
+  const segments = title.split("\n").map(part => part.trim()).filter(Boolean).map(genzHeadline);
+  if (!segments.length) throw Error("GENZ_HEADLINE_INVALID");
+  const text = segments.join(" "), words = text.split(" ");
   if (words.length > 40) throw Error("GENZ_HEADLINE_TOO_LONG");
   // Reject unsupported code points before planning or paying for photography.
   const runs = new Map<string, GlyphRun>();
   measure(upright.font, text, 170, runs);
   for (let size = 170; size >= 64; size -= 2) {
     const stroke = effectiveGenZStroke(size, config.strokeWidthPercent);
-    const lines = wrap(upright.font, words, size, 4, GENZ_LAYOUT.headlineMaxWidth - stroke, runs);
+    const maxWidth = GENZ_LAYOUT.headlineMaxWidth - stroke;
+    let lines: string[] | null;
+    if (segments.length === 1) lines = wrap(upright.font, words, size, 4, maxWidth, runs);
+    else {
+      lines = [];
+      for (const segment of segments) {
+        const part = wrap(upright.font, segment.split(" "), size, 3, maxWidth, runs);
+        if (!part) { lines = null; break; }
+        lines.push(...part);
+      }
+      if (lines && lines.length > 6) lines = null;
+    }
     if (!lines) continue;
     const metrics = lines.map(line => measure(upright.font, line, size, runs));
     const lineHeight = Math.max(size * GENZ_LAYOUT.lineSpacingMultiplier, ...metrics.map(m => m.bottom - m.top + stroke + 5));

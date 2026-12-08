@@ -1,6 +1,7 @@
 import { pinDesignRestrictionEnabled } from "@/lib/growth/creative/design-policy";
 import { mainPinDesignDefault } from "@/lib/growth/creative/genz-editorial";
 import { generateGenZEditorial } from "@/lib/growth/creative/genz-generation";
+import { overlayDecisionId } from "@/lib/growth/creative/genz-headline";
 import type { CreativePublicationRole } from "@/lib/growth/creative/account-direction";
 import { OpenAICreativeImageProvider } from "@/lib/growth/creative/ai-image-provider";
 import sharp from "sharp";
@@ -133,7 +134,7 @@ export async function createOriginalSourceAsset(
   if (!mainGenZEnabled && (restricted || process.env.GROWTH_AI_IMAGE_ENABLED !== "true"))
     throw Error("SOURCE_AI_DESIGN_REQUIRED");
   if (mainGenZEnabled) {
-    const rendered = await generateGenZEditorial({ name: copy.topic, description: copy.description, purpose: "A SayTwist language-style discovery. Depict the translator's identity without inventing a transformation example." }, new OpenAICreativeImageProvider(attemptId), {}, undefined, true);
+    const rendered = await generateGenZEditorial({ name: copy.topic, description: copy.description, purpose: "A SayTwist language-style discovery. Depict the translator's identity without inventing a transformation example." }, new OpenAICreativeImageProvider(attemptId), {}, undefined, true, { role: publicationRole, decisionId: overlayDecisionId([attemptId, copy.topic]) });
     const stored = await persistCreativeAssetFile(rendered.png);
     let webp: Awaited<ReturnType<typeof persistCreativeAssetFile>> | null = null;
     try {

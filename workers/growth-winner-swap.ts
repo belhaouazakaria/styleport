@@ -1,5 +1,5 @@
 import { getPinterestPinLink, updatePinterestPinLink } from "@/lib/growth/pinterest/api";
-import { getTelegramReportSettings, submitTelegramDailyReport } from "@/lib/growth/reporting/telegram";
+import { queueWinnerSwapDiscordNotice } from "@/lib/growth/winners/notify";
 import { activateWinnerTranslator } from "@/lib/growth/winners/activate";
 import { runWinnerSwap } from "@/lib/growth/winners/swap";
 import { prisma } from "@/lib/prisma";
@@ -9,12 +9,7 @@ import { prisma } from "@/lib/prisma";
  * point the Pin at it. Use `--dry-run` to report without any write. No AI is
  * called here: translator creation is handed to the existing budgeted executor. */
 async function notify(message: string) {
-  try {
-    const settings = getTelegramReportSettings();
-    if (!settings.enabled) return false;
-    await submitTelegramDailyReport(message, settings);
-    return true;
-  } catch { return false; }
+  try { await queueWinnerSwapDiscordNotice(message); return true; } catch { return false; }
 }
 
 async function main() {
