@@ -66,7 +66,7 @@ describe("Phase14M daily isolated AI creative production safety", () => {
     expect(targets).toContain("growthPinCandidates: { none: {} }");
     expect(worker).toContain("bindNativeCampaignJob");
     expect(worker).toContain("MIN_DESCRIPTION_LENGTH = 40");
-    expect(worker).toContain("GrowthCreativeArchetype.BEFORE_AFTER");
+    expect(worker).toContain("...dailyPinConceptRequest()");
     expect(worker).toContain("useAiExample: false");
     expect(worker).toContain("GrowthAssetGenerationKind.AI");
     expect(worker).toContain('candidate.asset.aiModel !== "gpt-image-2"');

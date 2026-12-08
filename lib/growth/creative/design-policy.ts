@@ -28,3 +28,12 @@ export function isArchetypeAllowedByDesignPolicy(
   return !pinDesignRestrictionEnabled(env) ||
     (RESTRICTED_ALLOWED_ARCHETYPES as readonly string[]).includes(archetype);
 }
+
+/** Request fragment for automated daily Pin creation (daily fresh job and gap
+ * fill). Under the lock only Gen-Z Editorial is selectable, so it is requested
+ * explicitly; the archetype is a placeholder that Gen-Z ignores. */
+export function dailyPinConceptRequest(env: Record<string, string | undefined> = process.env) {
+  return pinDesignRestrictionEnabled(env)
+    ? { archetype: GrowthCreativeArchetype.V1_CONTROL, designStyle: "genz_editorial" as const }
+    : { archetype: GrowthCreativeArchetype.BEFORE_AFTER };
+}

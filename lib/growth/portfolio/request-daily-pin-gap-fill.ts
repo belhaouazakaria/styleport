@@ -8,6 +8,7 @@ import {
 } from "@prisma/client";
 
 import { enqueueCreativeGeneration } from "@/lib/growth/creative/candidates";
+import { dailyPinConceptRequest } from "@/lib/growth/creative/design-policy";
 import { CREATIVE_LAB_VERSION } from "@/lib/growth/creative/constants";
 import { getGrowthPublishingOverview } from "@/lib/growth/overview";
 import {
@@ -255,7 +256,7 @@ async function requestNativeGapFill(now = new Date()) {
       {
         targetKind: GrowthCreativeDestinationKind.TRANSLATOR,
         targetId: target.id,
-        archetype: GrowthCreativeArchetype.BEFORE_AFTER,
+        ...dailyPinConceptRequest(),
         useAiExample: false,
         accountId: rotation.accountId,
         creativeModelVersion: CREATIVE_LAB_VERSION,
