@@ -378,7 +378,7 @@ export async function runDiscordOutbox(
         ? discordReviewCard(
             row.request,
             undefined,
-            row.request.kind === "PROTECTED_OPERATION" || row.request.kind === "TRANSLATOR_ACTIVATION"
+            row.request.kind === "PROTECTED_OPERATION"
               ? undefined
               : await readReviewChoices(row.request),
           )

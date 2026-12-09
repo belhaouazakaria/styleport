@@ -50,3 +50,15 @@ describe("translator activation Discord review", () => {
     expect(card.components).toEqual([]);
   });
 });
+
+describe("translator review kind fits the database CHECK", () => {
+  it("uses only a kind allowed by approval_kind (migrations are operator-gated)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const sql = readFileSync("prisma/migrations/20261115120000_growth_unified_approvals/migration.sql", "utf8");
+    const allowed = /"approval_kind" CHECK \("kind" IN \(([^)]*)\)\)/.exec(sql)![1].match(/'([A-Z_]+)'/g)!.map(x => x.replaceAll("'", ""));
+    const source = readFileSync("lib/growth/approvals/service.ts", "utf8");
+    const block = source.slice(source.indexOf("export async function createTranslatorActivationReview"));
+    const kind = /kind: "([A-Z_]+)"/.exec(block)![1];
+    expect(allowed).toContain(kind);
+  });
+});
