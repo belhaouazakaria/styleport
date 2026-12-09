@@ -12,7 +12,7 @@ import { strictPublicTranslatorSeo } from "@/workers/growth-auto-translator-publ
  * same strict SEO, quality and duplicate checks as the daily auto-publisher.
  * Returns true only when the translator is live. Never touches a translator
  * that was edited by a person after creation (checksum/version guard). */
-export async function activateWinnerTranslator(translatorId: string): Promise<boolean> {
+export async function activateWinnerTranslator(translatorId: string, reason = "WINNER_SOURCE_PIN"): Promise<boolean> {
   const outcome = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "Translator" WHERE "id" = ${translatorId} FOR UPDATE`;
     const fresh = await readTranslatorSnapshot(translatorId, tx);
@@ -52,7 +52,7 @@ export async function activateWinnerTranslator(translatorId: string): Promise<bo
     await recordGrowthActivity({
       actorKind: "SYSTEM", entityType: "Translator", entityId: translatorId,
       action: "TRANSLATOR_AUTONOMOUSLY_PUBLISHED", correlationKey: "growth-winner-translator-publish:" + translatorId,
-      fromState: "INACTIVE", toState: "ACTIVE", summary: { reason: "WINNER_SOURCE_PIN" } }, tx);
+      fromState: "INACTIVE", toState: "ACTIVE", summary: { reason } }, tx);
     return "LIVE" as const;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
   if (outcome === "LIVE") invalidatePublicTranslatorCaches();

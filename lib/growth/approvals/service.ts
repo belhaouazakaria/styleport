@@ -254,7 +254,16 @@ export async function decideGrowthReview(
             ? "APPROVED"
             : "REJECTED";
       let result: Prisma.InputJsonValue = {};
-      if (status !== "EXPIRED" && review.kind === "PROTECTED_OPERATION") {
+      if (status !== "EXPIRED" && review.kind === "TRANSLATOR_ACTIVATION") {
+        const { translatorActivationSchema } = await import("./contracts");
+        const op = translatorActivationSchema.parse(review.snapshot);
+        if (input.action === "APPROVE") {
+          const { activateWinnerTranslator } = await import("@/lib/growth/winners/activate");
+          const live = await activateWinnerTranslator(op.translatorId, "OWNER_DISCORD_APPROVAL");
+          if (live) result = { activated: true, slug: op.slug };
+          else { status = "STALE"; result = { activated: false, reason: "EDITED_OR_NOT_READY" }; }
+        } else result = { activated: false, kept: "DRAFT" };
+      } else if (status !== "EXPIRED" && review.kind === "PROTECTED_OPERATION") {
         const operation = budgetChangeSchema.parse(review.snapshot);
         if (input.action === "APPROVE") {
           await tx.$queryRaw`SELECT "id" FROM "GrowthSettings" WHERE "id" = 'global' FOR UPDATE`;
@@ -615,4 +624,87 @@ export async function rescheduleGrowthReview(requestId: string, ownerUserId: str
       summary: { replacementId: replacement.id, scheduledAt: scheduledAt.toISOString(), approved: false } } });
     return { requestId: replacement.id, status: replacement.status };
   }, { timeout: 20000 });
+}
+
+/** Owner review for one Growth-created draft translator. Idempotent per translator. */
+export async function createTranslatorActivationReview(
+  translatorId: string,
+  ownerUserId: string,
+  now = new Date(),
+) {
+  const { translatorActivationSchema } = await import("./contracts");
+  const { readTranslatorSnapshot } = await import("@/lib/growth/translator/snapshot");
+  const { strictPublicTranslatorSeo } = await import("@/workers/growth-auto-translator-publish");
+  const { getAppBaseUrl } = await import("@/lib/env");
+  const dedupeKey = "translator-activation:" + translatorId;
+  const existing = await prisma.growthApprovalRequest.findUnique({ where: { dedupeKey } });
+  if (existing) return existing;
+  const current = await readTranslatorSnapshot(translatorId);
+  if (!current || current.translator.isActive || current.translator.archivedAt) return null;
+  const s = current.snapshot;
+  const base = getAppBaseUrl();
+  const example = s.editorial.examples[0];
+  const snapshot = translatorActivationSchema.parse({
+    action: "ACTIVATE_TRANSLATOR",
+    translatorId,
+    contentChecksum: current.checksum,
+    name: s.name,
+    slug: s.slug,
+    shortDescription: s.shortDescription.slice(0, 260),
+    category: (s.categories.find((c) => c.id === s.primaryCategoryId) ?? s.categories[0])?.name ?? "",
+    modes: s.modes.slice(0, 4).map((m) => m.label.slice(0, 80)),
+    seoTitle: (s.seoTitle || "").slice(0, 180),
+    seoDescription: (s.seoDescription || "").slice(0, 320),
+    exampleOriginal: (example?.originalText || "").slice(0, 300),
+    exampleTransformed: (example?.transformedText || "").slice(0, 300),
+    promptPreview: s.promptInstructions.slice(0, 300),
+    readiness: strictPublicTranslatorSeo(s) ? "READY" : "NEEDS_EDITING",
+    adminUrl: new URL("/admin/translators", base).toString(),
+    publicUrl: new URL("/translators/" + s.slug, base).toString(),
+  });
+  return prisma.$transaction(async (tx) => {
+    const owner = await tx.user.findUnique({ where: { id: ownerUserId }, select: { role: true } });
+    if (owner?.role !== "ADMIN") throw Error("REVIEW_OWNER_REQUIRED");
+    const dup = await tx.growthApprovalRequest.findUnique({ where: { dedupeKey } });
+    if (dup) return dup;
+    const review = await tx.growthApprovalRequest.create({
+      data: {
+        kind: "TRANSLATOR_ACTIVATION",
+        subjectId: translatorId,
+        dedupeKey,
+        ownerUserId,
+        snapshot,
+        snapshotChecksum: evidenceChecksum(snapshot),
+        expiresAt: new Date(now.getTime() + 7 * 24 * 3600000),
+      },
+    });
+    await tx.growthNotification.create({
+      data: { requestId: review.id, dedupeKey: "review:" + review.id, payload: { kind: "APPROVAL" } },
+    });
+    return review;
+  });
+}
+
+/** Newly created Growth translators that are still drafts get one Discord review each. */
+export async function queueTranslatorActivationReviews(ownerUserId: string, now = new Date()) {
+  const drafts = await prisma.translator.findMany({
+    where: {
+      isActive: false,
+      archivedAt: null,
+      createdAt: { gte: new Date(now.getTime() - 3 * 24 * 3600000) },
+      growthContentVersions: { some: { action: "CREATE", actorKind: "WORKER" } },
+    },
+    select: { id: true },
+    orderBy: { createdAt: "asc" },
+    take: 5,
+  });
+  let queued = 0;
+  for (const draft of drafts) {
+    try {
+      const before = await prisma.growthApprovalRequest.findUnique({ where: { dedupeKey: "translator-activation:" + draft.id }, select: { id: true } });
+      if (before) continue;
+      if (await createTranslatorActivationReview(draft.id, ownerUserId, now)) queued++;
+    } catch { /* one bad draft never blocks the courier */ }
+  }
+  return queued;
 }

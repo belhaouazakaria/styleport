@@ -41,6 +41,28 @@ export function evidenceChecksum(value: unknown): string {
     .update(JSON.stringify(canonical(value)))
     .digest("hex");
 }
+/** Owner review that activates a Growth-created draft translator. */
+export const translatorActivationSchema = z
+  .object({
+    action: z.literal("ACTIVATE_TRANSLATOR"),
+    translatorId: z.string().min(1).max(191),
+    contentChecksum: z.string().regex(/^[a-f0-9]{64}$/),
+    name: z.string().min(1).max(120),
+    slug: z.string().min(1).max(80),
+    shortDescription: z.string().max(260),
+    category: z.string().max(120),
+    modes: z.array(z.string().max(80)).max(4),
+    seoTitle: z.string().max(180),
+    seoDescription: z.string().max(320),
+    exampleOriginal: z.string().max(300),
+    exampleTransformed: z.string().max(300),
+    promptPreview: z.string().max(300),
+    readiness: z.enum(["READY", "NEEDS_EDITING"]),
+    adminUrl: z.string().max(300),
+    publicUrl: z.string().max(300),
+  })
+  .strict();
+export type TranslatorActivationSnapshot = z.infer<typeof translatorActivationSchema>;
 export const reviewDecisionSchema = z
   .object({
     requestId: z.string().min(1).max(191),
