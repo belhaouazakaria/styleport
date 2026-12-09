@@ -211,7 +211,9 @@ async function preparePerformanceBackedTranslator(day: string) {
     if (prior) {
       if (prior.status !== GrowthDecisionStatus.PROPOSED) {
         const rejected = (prior.evidence as { rejectedName?: unknown } | null)?.rejectedName;
-        if (attempt < 2 && typeof rejected === "string") { avoid.push(rejected); continue; }
+        // A closed attempt (duplicate OR failed quality check) still leaves the
+        // second of the two daily attempts available.
+        if (attempt < 2) { if (typeof rejected === "string") avoid.push(rejected); continue; }
         return { selected: 0, prepared: 0, status: "ALREADY_ATTEMPTED" as const };
       }
       decisionId = prior.id;
@@ -257,6 +259,8 @@ async function preparePerformanceBackedTranslator(day: string) {
     }
     const rejected = (final?.evidence as { rejectedName?: unknown } | null)?.rejectedName;
     if (attempt < 2 && typeof rejected === "string") { avoid.push(rejected); continue; }
+    // Quality failure (not budget): spend the second daily attempt on a fresh generation.
+    if (attempt < 2 && final?.status === GrowthDecisionStatus.FAILED_TERMINAL) continue;
     return { selected: 1, prepared: 0, status: "QUALITY_OR_BUDGET_BLOCKED" as const };
   }
   return { selected: 0, prepared: 0, status: "ALREADY_ATTEMPTED" as const };
