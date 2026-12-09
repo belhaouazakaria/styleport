@@ -83,7 +83,8 @@ export function planContentOpportunities(rows: Array<{
   ];
 }
 
-export function selectResearchTranslatorSignal(signals: unknown[]) {
+const researchKeywordSlug = (keyword: string) => keyword.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60);
+export function selectResearchTranslatorSignal(signals: unknown[], skipKeywords: ReadonlySet<string> = new Set()) {
   return signals.flatMap(raw => {
     if (!raw || typeof raw !== "object") return [];
     const item = raw as Record<string, unknown>;
@@ -95,6 +96,7 @@ export function selectResearchTranslatorSignal(signals: unknown[]) {
     if (item.suggestedKind !== "TRANSLATOR" || item.source !== "PINTEREST_TRENDS" ||
         !/^[A-Za-z0-9][A-Za-z0-9 '&-]{2,89}$/.test(keyword) ||
         /ignore|instructions|prompt|system|script/i.test(keyword) ||
+        skipKeywords.has(researchKeywordSlug(keyword)) ||
         !Number.isInteger(score) || score < 65 || !Number.isFinite(growth)) return [];
     return [{ keyword, score, growth }];
   }).sort((a, b) => b.score - a.score || b.growth - a.growth || a.keyword.localeCompare(b.keyword))[0] ?? null;
@@ -276,9 +278,16 @@ async function prepareResearchBackedTranslator(day: string, desired: number) {
   if (!research) return preparePerformanceBackedTranslator(day);
   const summary = research.summary as { signals?: unknown } | null;
   const signals = Array.isArray(summary?.signals) ? summary.signals : [];
-  const candidate = selectResearchTranslatorSignal(signals);
+  // A keyword already attempted (and closed) today must not block the day:
+  // move on to the next-best trend so a failed attempt is never the only try.
+  const attemptedToday = await prisma.growthDecision.findMany({
+    where: { idempotencyKey: { startsWith: "market-gap-translator:" + day + ":" }, status: { not: GrowthDecisionStatus.PROPOSED } },
+    select: { idempotencyKey: true },
+  });
+  const skip = new Set(attemptedToday.map(row => row.idempotencyKey.slice(("market-gap-translator:" + day + ":").length)));
+  const candidate = selectResearchTranslatorSignal(signals, skip);
   if (candidate) {
-    const idempotencyKey = "market-gap-translator:" + day + ":" + candidate.keyword.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60);
+    const idempotencyKey = "market-gap-translator:" + day + ":" + researchKeywordSlug(candidate.keyword);
     const prior = await prisma.growthDecision.findUnique({ where: { idempotencyKey } });
     if (prior) {
       if (prior.status !== GrowthDecisionStatus.PROPOSED) return { selected: 0, prepared: 0, status: "ALREADY_ATTEMPTED" as const };

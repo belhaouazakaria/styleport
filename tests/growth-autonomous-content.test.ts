@@ -34,6 +34,14 @@ describe("autonomous content only from qualified original opportunities", () => 
       { keyword: "No trend", source: "PINTEREST_TRENDS", suggestedKind: "TRANSLATOR", evidenceScore: 90, marketGrowthWeek: 0 },
     ])).toBeNull();
   });
+  it("moves to the next trend when the best keyword was already attempted today", () => {
+    const signals = [
+      { keyword: "Formal email tone", source: "PINTEREST_TRENDS", suggestedKind: "TRANSLATOR", evidenceScore: 80, marketGrowthWeek: 20 },
+      { keyword: "Gen alpha slang", source: "PINTEREST_TRENDS", suggestedKind: "TRANSLATOR", evidenceScore: 72, marketGrowthWeek: 30 },
+    ];
+    expect(selectResearchTranslatorSignal(signals, new Set(["formal-email-tone"]))?.keyword).toBe("Gen alpha slang");
+    expect(selectResearchTranslatorSignal(signals, new Set(["formal-email-tone", "gen-alpha-slang"]))).toBeNull();
+  });
   it("selects a maximum of one translator and one genuinely distinct Idea target", () => {
     const chosen = planContentOpportunities([
       { id: "too-low", score: 68, confidence: 90, targetDestinationKind: Destination.FUTURE_IDEAS },
