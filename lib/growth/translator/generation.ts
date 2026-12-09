@@ -157,6 +157,7 @@ export class OpenAITranslatorGenerationProvider implements TranslatorGenerationP
         "Use only the supplied category names or slugs. Never invent database IDs.",
         "When existingTranslatorNames is supplied, the new Translator name, slug and core concept must be clearly different from every listed name. Related themes are fine; a renamed, prefixed or lightly reworded copy of an existing concept is not.",
         "Preserve meaning, facts, and intent. Never invent factual claims.",
+        "The systemPrompt or promptInstructions you write MUST literally contain this sentence: \"Preserve the original meaning, facts, and intent of the text.\" Quality validation rejects any translator whose prompt lacks it.",
         "Use 1 to 4 useful modes, specific examples, complete editorial content, and strong SEO without stuffing.",
         "Use playful, funny, or witty language unless the grounded concept requires another tone.",
         "Do not use em dashes, HTML, URLs, placeholder text, or markdown.",

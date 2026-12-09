@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { readDailyRotation } from "@/lib/growth/portfolio/daily-rotation-store";
-import { rateSourceTranslator } from "@/lib/growth/viral/rating";
+import { pickDiverseSources, rateSourceTranslator, sourceFamilyKey } from "@/lib/growth/viral/rating";
 import { prepareOriginalSourcePinDraft } from "@/lib/growth/viral/source-publishing";
 import { namesThirdPartyIp } from "@/lib/growth/viral/third-party-ip";
 import { isNearDuplicateTopic, topicTokens } from "@/lib/growth/viral/target-diversity";
@@ -151,6 +151,14 @@ export async function prepareDailySourceCreativeDrafts(
       },
     });
   }
+  // Never offer a near-identical concept (same title ignoring years/numbers)
+  // that was already drafted, published or rejected in the last 30 days.
+  const recentSource = await prisma.growthViralPinTest.findMany({
+    where: { channel: "SOURCE", createdAt: { gte: new Date(now.getTime() - 30 * 86_400_000) } },
+    select: { concept: { select: { title: true } } },
+    take: 500,
+  });
+  const blockedFamilies = new Set(recentSource.map((row) => sourceFamilyKey(row.concept.title)).filter(Boolean));
   const attempted = await prisma.growthAiBudgetReservation.findMany({
     where: {
       requestKey: {
@@ -160,8 +168,10 @@ export async function prepareDailySourceCreativeDrafts(
     select: { requestKey: true },
   });
   const attemptedKeys = new Set(attempted.map((a) => a.requestKey));
-  const unattempted = ranked.filter(
-    (c) => !attemptedKeys.has("growth:creative:source-" + c.id + ":image-1"),
+  const unattempted = pickDiverseSources(
+    ranked.filter((c) => !attemptedKeys.has("growth:creative:source-" + c.id + ":image-1")),
+    blockedFamilies,
+    250,
   );
   let created = 0;
   let skipped = 0;
