@@ -13,3 +13,10 @@ describe("source concept diversity", () => {
     expect(pickDiverseSources(items, new Set(), 2)).toHaveLength(2);
   });
 });
+
+describe("doubled-title guard", () => {
+  it("is present in the daily picker", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("lib/growth/viral/daily-source-drafts.ts", "utf8")).toContain("translator\\s+translator");
+  });
+});
