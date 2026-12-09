@@ -8,10 +8,12 @@ import { prisma } from "@/lib/prisma";
 import {
   decideGrowthReview,
   expireGrowthReviews,
+  queueTranslatorActivationReviews,
 } from "@/lib/growth/approvals/service";
 import {
   budgetChangeSchema,
   pinReviewSnapshotSchema,
+  translatorActivationSchema,
 } from "@/lib/growth/approvals/contracts";
 import { getDiscordConfig, type DiscordConfig } from "./config";
 import { discordRequest, DiscordTransportError } from "./transport";
@@ -25,6 +27,48 @@ export function discordReviewCard(
   },
   choices?: ReviewChoices,
 ) {
+  const translator = translatorActivationSchema.safeParse(review.snapshot);
+  if (translator.success) {
+    const t = translator.data;
+    const pending = review.status === "PENDING";
+    const outcome = review.status === "APPROVED" ? "Live: " + t.publicUrl
+      : review.status === "REJECTED" ? "Kept as a draft."
+      : review.status === "STALE" ? "Not activated: it was edited or needs fixes. Open the translators admin."
+      : review.status === "EXPIRED" ? "This review expired. Activate it from the translators admin." : "";
+    const field = (name: string, value: string) => ({ name, value: (value || "-").slice(0, 1000) });
+    return {
+      content: "SayTwist · New translator · " + review.status,
+      allowed_mentions: { parse: [] },
+      embeds: [
+        {
+          title: t.name.slice(0, 250),
+          description: (t.shortDescription || "").slice(0, 1000),
+          url: t.publicUrl,
+          fields: [
+            field("Category", t.category),
+            field("Modes", t.modes.join(", ")),
+            field("Example before", t.exampleOriginal),
+            field("Example after", t.exampleTransformed),
+            field("SEO title", t.seoTitle),
+            field("SEO description", t.seoDescription),
+            field("Prompt (start)", t.promptPreview),
+            field("Status", t.readiness === "READY"
+              ? (outcome || "Draft, ready to activate. Activating publishes it on the site.")
+              : (outcome || "Draft, but its SEO or content needs editing before it can go live: " + t.adminUrl)),
+          ],
+        },
+      ],
+      components: t.readiness === "READY" ? [
+        {
+          type: 1,
+          components: [
+            { type: 2, style: 3, label: "Activate translator", custom_id: "growth:" + review.id + ":APPROVE", disabled: !pending },
+            { type: 2, style: 2, label: "Keep as draft", custom_id: "growth:" + review.id + ":REJECT", disabled: !pending },
+          ],
+        },
+      ] : [],
+    };
+  }
   const operation = budgetChangeSchema.safeParse(review.snapshot);
   if (operation.success) {
     const o = operation.data;
@@ -274,6 +318,7 @@ export async function runDiscordOutbox(
 ) {
   await retirePendingTemplateReviews(now);
   await expireGrowthReviews(now);
+  await queueTranslatorActivationReviews(config.ownerUserId, now).catch(() => 0);
   const processed = await processDiscordDecisions(config, now);
   await prisma.growthNotification.updateMany({
     where: {
@@ -333,7 +378,7 @@ export async function runDiscordOutbox(
         ? discordReviewCard(
             row.request,
             undefined,
-            row.request.kind === "PROTECTED_OPERATION"
+            row.request.kind === "PROTECTED_OPERATION" || row.request.kind === "TRANSLATOR_ACTIVATION"
               ? undefined
               : await readReviewChoices(row.request),
           )
