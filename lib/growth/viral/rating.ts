@@ -98,6 +98,28 @@ export type RatedSourceConcept = {
   rating: SourceRating; rank: number;
 };
 
+const FAMILY_STOP = new Set(["the", "in", "of", "a", "an", "language", "english", "meme", "and", "by"]);
+/** Identity of a title's concept family: years and numbers are ignored, so
+ * "1964 Slang Translator" and "1955 Slang Translator" are the same family. */
+export function sourceFamilyKey(title: string) {
+  return (title.toLowerCase().replace(/\s+translator$/i, "").match(/[a-z]+/g) ?? [])
+    .filter(word => !FAMILY_STOP.has(word)).sort().join(" ");
+}
+
+/** Pick up to `limit` items, at most one per family, skipping blocked families. */
+export function pickDiverseSources<T extends { title: string }>(items: readonly T[], blockedFamilies: ReadonlySet<string>, limit: number) {
+  const used = new Set(blockedFamilies);
+  const picked: T[] = [];
+  for (const item of items) {
+    const family = sourceFamilyKey(item.title);
+    if (!family || used.has(family)) continue;
+    used.add(family);
+    picked.push(item);
+    if (picked.length >= limit) break;
+  }
+  return picked;
+}
+
 /** Give similar titles one first-choice candidate and defer the rest. */
 export function rankSourceTranslators<T extends {
   id: string; title: string; sourceUrl: string;
@@ -111,10 +133,7 @@ export function rankSourceTranslators<T extends {
   let deferred = 0;
   return scored.map((item, index) => {
     // Remove generic connective words to identify near-identical variants.
-    const family = item.title.toLowerCase().replace(/\s+translator$/i, "")
-      .match(/[a-z0-9]+/g)?.filter(word =>
-        !["the", "in", "of", "a", "an", "language", "english", "meme"].includes(word))
-      .sort().join(" ") || "";
+    const family = sourceFamilyKey(item.title);
     let rating = item.rating;
     if (family && seenFamilies.has(family) && rating.decision !== "WITHDRAW") {
       const score = Math.min(rating.score, SOURCE_PRIORITY_THRESHOLD - 1);

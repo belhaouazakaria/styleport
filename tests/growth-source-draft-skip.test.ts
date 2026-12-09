@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn(),
   prisma: {
     growthViralProgramSettings: { findUnique: vi.fn() },
-    growthViralPinTest: { count: vi.fn() },
+    growthViralPinTest: { count: vi.fn(), findMany: vi.fn() },
     growthViralConcept: { findMany: vi.fn() },
     translator: { findMany: vi.fn() },
     growthAiBudgetReservation: { findMany: vi.fn() },
@@ -35,6 +35,7 @@ describe("anythingtranslate source share", () => {
     vi.clearAllMocks();
     mocks.prisma.growthViralProgramSettings.findUnique.mockResolvedValue({ mode: "ACTIVE" });
     mocks.prisma.growthViralPinTest.count.mockResolvedValue(0);
+    mocks.prisma.growthViralPinTest.findMany.mockResolvedValue([]);
     mocks.prisma.translator.findMany.mockResolvedValue([]);
     mocks.prisma.growthAiBudgetReservation.findMany.mockResolvedValue([]);
     mocks.prisma.growthActivity.create.mockResolvedValue({});
