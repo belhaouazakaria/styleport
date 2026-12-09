@@ -254,9 +254,10 @@ export async function decideGrowthReview(
             ? "APPROVED"
             : "REJECTED";
       let result: Prisma.InputJsonValue = {};
-      if (status !== "EXPIRED" && review.kind === "TRANSLATOR_ACTIVATION") {
-        const { translatorActivationSchema } = await import("./contracts");
-        const op = translatorActivationSchema.parse(review.snapshot);
+      const translatorOp = status !== "EXPIRED" && review.kind === "PROTECTED_OPERATION"
+        ? (await import("./contracts")).translatorActivationSchema.safeParse(review.snapshot) : null;
+      if (translatorOp?.success) {
+        const op = translatorOp.data;
         if (input.action === "APPROVE") {
           const { activateWinnerTranslator } = await import("@/lib/growth/winners/activate");
           const live = await activateWinnerTranslator(op.translatorId, "OWNER_DISCORD_APPROVAL");
@@ -669,7 +670,10 @@ export async function createTranslatorActivationReview(
     if (dup) return dup;
     const review = await tx.growthApprovalRequest.create({
       data: {
-        kind: "TRANSLATOR_ACTIVATION",
+        // The DB CHECK allows only NATIVE_PIN/SOURCE_PIN/PROTECTED_OPERATION and production
+        // migrations are operator-gated, so translator reviews ride PROTECTED_OPERATION
+        // and are told apart by their strict snapshot.
+        kind: "PROTECTED_OPERATION",
         subjectId: translatorId,
         dedupeKey,
         ownerUserId,
