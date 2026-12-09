@@ -108,6 +108,7 @@ export async function prepareDailySourceCreativeDrafts(
   ).flatMap((t) => [topicTokens(t.name), topicTokens(t.slug)]);
   const ranked = concepts
     .filter((concept) => !namesThirdPartyIp(concept.title))
+    .filter((concept) => !/\btranslator\s+translator\b/i.test(concept.title)) // doubled-word scrape artifacts
     .filter((concept) => !isNearDuplicateTopic(concept.title, ownTopics))
     .map((concept) => ({
       ...concept,
