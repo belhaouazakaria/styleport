@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AdDeviceType, AdPageType } from "@prisma/client";
+import { AdDeviceType, AdPageType, AdPlacementType } from "@prisma/client";
 import { cache } from "react";
 
 import { Breadcrumbs } from "@/components/public/breadcrumbs";
@@ -155,6 +155,13 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
     getNextStyleOptions(translator.slug).catch(() => []),
     getAttributionCollectionStatus().then((status) => status.enabled).catch(() => false),
   ]);
+  // Placements are picked by their admin "placement type", not list order, so
+  // turning one off never moves another into its spot: "Translator above tool"
+  // renders above the card, "Translator below tool" under the translation
+  // result, and the first remaining placement at the end of the page.
+  const aboveToolAd = ads.find((ad) => ad.placementType === AdPlacementType.TRANSLATOR_ABOVE_TOOL);
+  const resultAd = ads.find((ad) => ad.placementType === AdPlacementType.TRANSLATOR_BELOW_TOOL);
+  const pageEndAd = ads.find((ad) => ad !== aboveToolAd && ad !== resultAd);
   const baseUrl = getAppBaseUrl();
   const shareUrl = new URL(`/translators/${translator.slug}`, baseUrl).toString();
   const pinImageUrl = new URL(`/translators/${translator.slug}/pin-image`, baseUrl).toString();
@@ -194,9 +201,9 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
           </p>
         </section>
 
-        {ads.length ? (
+        {aboveToolAd ? (
           <section className="mx-auto mb-6 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-            <AdSlot placement={ads[0]} adSenseClientId={settings.adSenseClientId} />
+            <AdSlot placement={aboveToolAd} adSenseClientId={settings.adSenseClientId} />
           </section>
         ) : null}
 
@@ -213,7 +220,7 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
             freeResults: settings.shareUnlockFreeResults,
             passHours: settings.shareUnlockPassHours,
           }}
-          adSlot={ads.length > 1 ? <AdSlot placement={ads[1]} adSenseClientId={settings.adSenseClientId} /> : null}
+          adSlot={resultAd ? <AdSlot placement={resultAd} adSenseClientId={settings.adSenseClientId} /> : null}
         />
 
         {pageBlocks && pageLayout ? (
@@ -326,9 +333,9 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
           </section>
         ) : null}
 
-        {ads.length > 1 ? (
+        {pageEndAd ? (
           <section className="mx-auto mt-6 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-            <AdSlot placement={ads[1]} adSenseClientId={settings.adSenseClientId} />
+            <AdSlot placement={pageEndAd} adSenseClientId={settings.adSenseClientId} />
           </section>
         ) : null}
       </main>

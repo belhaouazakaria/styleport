@@ -18,7 +18,7 @@ export function AdSlot({ placement, adSenseClientId }: AdSlotProps) {
 
   if (placement.providerType === "ADSENSE" && placement.adSenseSlot) {
     return (
-      <div className="rounded-2xl border border-border bg-muted-surface p-4 text-center">
+      <div className="ad-slot rounded-2xl border border-border bg-muted-surface p-4 text-center">
         <p className="text-xs font-medium uppercase tracking-wide text-muted-ink">Ad</p>
         <div className="mt-2 min-h-20 rounded-xl bg-white p-2">
           {adSenseClientId ? (

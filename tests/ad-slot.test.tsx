@@ -34,6 +34,7 @@ describe("AdSlot", () => {
     expect(container.querySelector("ins.adsbygoogle")).toHaveAttribute("data-ad-format", "auto");
     expect(container.querySelector("ins.adsbygoogle")).toHaveAttribute("data-full-width-responsive", "true");
     expect(window.adsbygoogle).toHaveLength(1);
+    expect(container.querySelector(".ad-slot")).toBeInTheDocument();
   });
 
   it("leaves the placement container empty when the publisher client ID is not configured", () => {
