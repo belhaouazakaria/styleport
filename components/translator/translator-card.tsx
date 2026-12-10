@@ -465,7 +465,11 @@ interface TranslatorCardProps {
   pinImageUrl?: string;
   attributionEnabled?: boolean;
   nextStyles?: NextStyleOption[];
-  /** Ad rendered straight after the result, ahead of More styles and the install guide. */
+  /**
+   * Ad rendered straight after the result, ahead of More styles and the install
+   * guide. Hidden until the first result exists (so it never sits right under
+   * the input and button), then kept mounted so it is requested only once.
+   */
   adSlot?: ReactNode;
   /** Share-to-reveal settings; omitted or disabled means results are never locked. */
   shareGate?: GateConfig;
@@ -540,6 +544,12 @@ export function TranslatorCard({
   const [error, setError] = useState<string | null>(null);
   const [speechSupported, setSpeechSupported] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [hasShownResult, setHasShownResult] = useState(false);
+  // Adjusting state during render (not in an effect) keeps the reveal sticky
+  // without an extra render pass.
+  if (!hasShownResult && outputText.trim()) {
+    setHasShownResult(true);
+  }
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const outputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1449,7 +1459,11 @@ export function TranslatorCard({
           </div>
         </div>
 
-        {adSlot ? <div className="mt-5">{adSlot}</div> : null}
+        {adSlot && hasShownResult ? (
+          <div data-testid="translator-result-ad" className="mt-5">
+            {adSlot}
+          </div>
+        ) : null}
 
         {outputText.trim() && !isLoading ? (
           <NextStyles

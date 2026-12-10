@@ -123,6 +123,34 @@ describe("TranslatorCard", () => {
     window.history.replaceState({}, "", "/");
   });
 
+  it("shows the result ad only after a result exists and keeps it mounted after clearing", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, result: "Good morrow to you." }),
+    });
+
+    render(
+      <ToastProvider>
+        <TranslatorCard translator={translator} adSlot={<p>Result ad</p>} />
+      </ToastProvider>,
+    );
+
+    expect(screen.queryByText("Result ad")).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("Input text"), "hello there");
+    await userEvent.click(screen.getAllByRole("button", { name: /^translate$/i })[0]);
+
+    await waitFor(() => {
+      expect(screen.getByText("Result ad")).toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getAllByRole("button", { name: /^clear$/i })[0]);
+    await waitFor(() => {
+      expect(screen.getByLabelText("Output text")).toHaveValue("");
+    });
+    expect(screen.getByText("Result ad")).toBeInTheDocument();
+  });
+
   it("translates text and renders output", async () => {
     fetchMock.mockResolvedValue({
       ok: true,

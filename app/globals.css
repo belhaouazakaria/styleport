@@ -408,3 +408,9 @@ textarea.translator-textarea {
     max-width: 240px;
   }
 }
+
+/* Collapse an AdSense placement (label, padding, reserved height) when Google
+   returns no ad, so unfilled slots never leave an empty "Ad" box on the page. */
+.ad-slot:has(ins.adsbygoogle[data-ad-status="unfilled"]) {
+  display: none;
+}
