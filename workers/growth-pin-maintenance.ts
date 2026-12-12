@@ -109,7 +109,7 @@ export async function runBoundedPinMaintenance(now = new Date()) {
       account.grantedScopes.includes("pins:read") &&
       account.grantedScopes.includes("user_accounts:read") &&
       account.accessTokenExpiresAt &&
-      account.accessTokenExpiresAt.getTime() > Date.now() + 20 * 60_000 &&
+      account.accessTokenExpiresAt.getTime() > now.getTime() + 20 * 60_000 &&
       !(account.refreshTokenExpiresAt && account.refreshTokenExpiresAt <= now));
     if (ready.length === 0) throw Error("PIN_MAINTENANCE_ACCOUNT_NOT_READY");
     // One Pinterest GET per slot: inventory work first, then the account
