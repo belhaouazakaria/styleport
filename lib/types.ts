@@ -134,6 +134,8 @@ export interface PublicTranslator {
     technicallyReady: boolean;
     currentVersionReviewed: boolean;
     reviewEnforcementEnabled: boolean;
+    searchIndexingStatus: "NOINDEX" | "CONTENT_PENDING" | "INDEXED";
+    hasUniquePage: boolean;
     newVersionExclusionReasonCodes: IndexingExclusionReasonCode[];
     strictReviewExclusionReasonCodes: IndexingExclusionReasonCode[];
     reasons: string[];

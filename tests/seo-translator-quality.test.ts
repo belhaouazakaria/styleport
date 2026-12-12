@@ -84,7 +84,7 @@ describe("index policy", () => {
       examples: [1, 2, 3].map((n) => ({ contextTitle: `Ctx ${n}`, originalText: `original text ${n}`, transformedText: `changed output ${n}!` })),
       faq: [1, 2, 3].map((n) => ({ question: `Question number ${n} here?`, answer: `A reasonably long answer number ${n}.` })),
     };
-    const base = { isActive: true, archivedAt: null, currentEditorial: editorial, latestReviewedPublishedDraft: null };
+    const base = { isActive: true, archivedAt: null, currentEditorial: editorial, latestReviewedPublishedDraft: null, searchIndexingStatus: "INDEXED" as const, hasUniquePage: true };
     expect(assessTranslatorIndexingEligibility({ ...base, slug: "ok-translator" }).newVersionIndexable).toBe(true);
     const blocked = assessTranslatorIndexingEligibility({ ...base, slug: "cupcakke-translator" });
     expect(blocked.newVersionIndexable).toBe(false);

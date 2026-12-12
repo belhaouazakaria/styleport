@@ -1,15 +1,10 @@
 /**
- * Sitemap curation. Google reported most templated translator pages as
- * "Crawled - currently not indexed", so the sitemap now offers only pages that
- * have earned their place:
+ * Proven translator pages (indexed or earning clicks in Search Console on
+ * 2026-11-23). Used only to pick the "same text, new twist" suggestions shown
+ * after a result.
  *
- *  - pages with published unique page blocks (added automatically), and
- *  - this keep-list: pages Google already indexed or already showed in search
- *    (taken from Search Console on 2026-11-23: indexed, or at least one click).
- *
- * Every other translator stays live and reachable but is left out of the
- * sitemap until it gets unique content. Remove a slug from this list only
- * when it has its own unique blocks.
+ * This list no longer controls indexing or the sitemap: that is the
+ * per-translator decision in lib/seo/search-indexing.ts.
  */
 export const SITEMAP_KEEP_SLUGS: ReadonlySet<string> = new Set<string>([
   "15land-d3ment3d-dream-3rr0r-translator",
@@ -57,7 +52,3 @@ export const SITEMAP_KEEP_SLUGS: ReadonlySet<string> = new Set<string>([
   "tepehua-translator",
   "tonystark-translator",
 ]);
-
-export function isSitemapWorthy(slug: string, hasUniquePage: boolean): boolean {
-  return hasUniquePage || SITEMAP_KEEP_SLUGS.has(slug);
-}
