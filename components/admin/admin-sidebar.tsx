@@ -12,6 +12,7 @@ import { BookOpen,
   Menu,
   MessageCircleMore,
   MessageSquareText,
+  ScanSearch,
   ScrollText,
   Share2,
   ShieldAlert,
@@ -24,6 +25,7 @@ import { BrandLogo } from "@/components/shared/brand-logo";
 interface AdminSidebarProps {
   pendingRequestCount: number;
   pendingCommentCount: number;
+  newIndexingCount?: number;
   logoUrl?: string;
   logoDesktopHeight?: number;
   logoMobileHeight?: number;
@@ -33,6 +35,7 @@ const links = [
   { href: "/admin", label: "Overview", icon: BarChart3 },
   { href: "/admin/growth", label: "Growth", icon: Gauge },
   { href: "/admin/translators", label: "Translators", icon: Sparkles },
+  { href: "/admin/seo/indexing", label: "Search indexing", icon: ScanSearch },
   { href: "/admin/blog", label: "Blog", icon: BookOpen },
   { href: "/admin/shares", label: "Shares", icon: Share2 },
   { href: "/admin/categories", label: "Categories", icon: FolderTree },
@@ -51,6 +54,10 @@ function linkBadgeCount(href: string, props: AdminSidebarProps) {
 
   if (href === "/admin/comments") {
     return props.pendingCommentCount;
+  }
+
+  if (href === "/admin/seo/indexing") {
+    return props.newIndexingCount ?? 0;
   }
 
   return 0;

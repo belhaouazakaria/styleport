@@ -24,17 +24,36 @@ export interface SearchIndexingRecord {
   targetKeyword: string | null;
   /** Keyword Planner average monthly searches, as the range it reports (e.g. "100-1K"). */
   keywordVolume: string | null;
+  /** When the status last changed. */
   decidedAt: string | null;
+  /** Who made the last decision (admin email), if known. */
+  decidedBy: string | null;
+  /** When someone last reviewed this translator, even if the status stayed the same. */
+  reviewedAt: string | null;
   note: string | null;
+  /** Most recent status changes, newest first (capped). */
+  history: SearchIndexingHistoryEntry[];
 }
+
+export interface SearchIndexingHistoryEntry {
+  at: string;
+  by: string | null;
+  from: SearchIndexingStatus;
+  to: SearchIndexingStatus;
+}
+
+const HISTORY_LIMIT = 20;
 
 export const DEFAULT_SEARCH_INDEXING: Readonly<SearchIndexingRecord> = Object.freeze({
   status: "NOINDEX",
   targetKeyword: null,
   keywordVolume: null,
   decidedAt: null,
+  decidedBy: null,
+  reviewedAt: null,
   note: null,
-});
+  history: [],
+}) as Readonly<SearchIndexingRecord>;
 
 type Db = Pick<typeof prisma, "appSetting">;
 
@@ -54,14 +73,26 @@ function optionalString(value: unknown) {
 }
 
 export function parseSearchIndexingRecord(value: unknown): SearchIndexingRecord {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { ...DEFAULT_SEARCH_INDEXING };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ...DEFAULT_SEARCH_INDEXING, history: [] };
   const raw = value as Record<string, unknown>;
+  const history = Array.isArray(raw.history)
+    ? raw.history.flatMap((entry): SearchIndexingHistoryEntry[] => {
+      if (!entry || typeof entry !== "object") return [];
+      const item = entry as Record<string, unknown>;
+      const at = optionalString(item.at);
+      if (!at || !isStatus(item.from) || !isStatus(item.to)) return [];
+      return [{ at, by: optionalString(item.by), from: item.from, to: item.to }];
+    }).slice(0, HISTORY_LIMIT)
+    : [];
   return {
     status: isStatus(raw.status) ? raw.status : "NOINDEX",
     targetKeyword: optionalString(raw.targetKeyword),
     keywordVolume: optionalString(raw.keywordVolume),
     decidedAt: optionalString(raw.decidedAt),
+    decidedBy: optionalString(raw.decidedBy),
+    reviewedAt: optionalString(raw.reviewedAt),
     note: optionalString(raw.note),
+    history,
   };
 }
 
@@ -96,7 +127,7 @@ export async function getSearchIndexingMap(
 }
 
 export function searchIndexingFor(map: Map<string, SearchIndexingRecord>, translatorId: string): SearchIndexingRecord {
-  return map.get(translatorId) ?? { ...DEFAULT_SEARCH_INDEXING };
+  return map.get(translatorId) ?? { ...DEFAULT_SEARCH_INDEXING, history: [] };
 }
 
 export async function getSearchIndexing(translatorId: string, db: Db = prisma) {
@@ -107,21 +138,32 @@ export function isSearchIndexable(input: { status: SearchIndexingStatus; hasUniq
   return input.status === "INDEXED" && input.hasUniquePage && !isPolicyNoindex(input.slug);
 }
 
+export type SearchIndexingPatch = Partial<Pick<SearchIndexingRecord, "status" | "targetKeyword" | "keywordVolume" | "note">>;
+
 export async function setSearchIndexing(
   translatorId: string,
-  patch: Partial<Omit<SearchIndexingRecord, "decidedAt">>,
+  patch: SearchIndexingPatch,
   db: Db = prisma,
+  options: { by?: string | null; reviewed?: boolean; now?: Date } = {},
 ): Promise<SearchIndexingRecord> {
   if (patch.status !== undefined && !isStatus(patch.status)) {
     throw new Error(`Unknown search indexing status: ${String(patch.status)}`);
   }
   const key = searchIndexingKey(translatorId);
   const existing = await db.appSetting.findUnique({ where: { key } });
-  const current = existing ? parseSearchIndexingRecord(existing.value) : { ...DEFAULT_SEARCH_INDEXING };
+  const current = existing ? parseSearchIndexingRecord(existing.value) : { ...DEFAULT_SEARCH_INDEXING, history: [] };
+  const at = (options.now ?? new Date()).toISOString();
+  const by = options.by ?? null;
+  const statusChanged = patch.status !== undefined && patch.status !== current.status;
   const next: SearchIndexingRecord = {
     ...current,
     ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)),
-    decidedAt: patch.status && patch.status !== current.status ? new Date().toISOString() : current.decidedAt,
+    decidedAt: statusChanged ? at : current.decidedAt,
+    decidedBy: statusChanged ? by : current.decidedBy,
+    reviewedAt: statusChanged || options.reviewed ? at : current.reviewedAt,
+    history: statusChanged
+      ? [{ at, by, from: current.status, to: patch.status! }, ...current.history].slice(0, HISTORY_LIMIT)
+      : current.history,
   };
   const value = JSON.parse(JSON.stringify(next)) as Prisma.InputJsonObject;
   await db.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
