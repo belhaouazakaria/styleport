@@ -10,7 +10,14 @@ import { logWarn } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { assessTranslatorIndexingEligibility } from "@/lib/indexing-eligibility";
 import { getAppBaseUrl } from "@/lib/env";
-import { isSitemapWorthy, SITEMAP_KEEP_SLUGS } from "@/lib/seo/sitemap-keep";
+import { SITEMAP_KEEP_SLUGS } from "@/lib/seo/sitemap-keep";
+import {
+  getSearchIndexing,
+  getSearchIndexingMap,
+  searchIndexingFor,
+  type SearchIndexingStatus,
+} from "@/lib/seo/search-indexing";
+import { parseTranslatorPage } from "@/lib/translator-page";
 import { deleteStoredShareImage, ensureTranslatorShareImageById } from "@/lib/share-images";
 import { ensureUniqueTranslatorSlug } from "@/lib/slug";
 import { getAppSettings } from "@/lib/settings";
@@ -211,9 +218,21 @@ function reviewedDraftFromPayload(payload: Prisma.JsonValue | undefined) {
   return parsed.success ? parsed.data : null;
 }
 
+/** True when the reviewed published editorial draft carries valid unique page blocks. */
+function payloadHasUniquePage(payload: Prisma.JsonValue | undefined) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+  return parseTranslatorPage((payload as { page?: unknown }).page) !== null;
+}
+
+type MapPublicTranslatorOptions = { searchIndexingStatus?: SearchIndexingStatus };
+
 function mapPublicTranslator(
   translator: Prisma.TranslatorGetPayload<{ include: typeof publicTranslatorInclude }>,
+  // Also used directly as an Array.map callback, so ignore a numeric index here.
+  options?: MapPublicTranslatorOptions | number,
 ): PublicTranslator {
+  const searchIndexingStatus =
+    (typeof options === "object" && options?.searchIndexingStatus) || "NOINDEX";
   const editorialReadiness = getEditorialReadiness({
     content: translator.editorialContent,
     lists: translator.editorialLists,
@@ -226,6 +245,8 @@ function mapPublicTranslator(
     slug: translator.slug,
     currentEditorial: currentEditorialDraft(translator),
     latestReviewedPublishedDraft: reviewedDraftFromPayload(translator.editorialDrafts[0]?.payload),
+    searchIndexingStatus,
+    hasUniquePage: payloadHasUniquePage(translator.editorialDrafts[0]?.payload),
   });
 
   return {
@@ -871,33 +892,19 @@ export async function getIndexableTranslatorSlugsForSitemap() {
     orderBy: [{ updatedAt: "desc" }],
   });
 
-  const withUniquePage = await getTranslatorIdsWithUniquePage();
+  // Only translators chosen for indexing (INDEXED) that have a published unique
+  // page are offered to Google; see lib/seo/search-indexing.ts.
+  const decisions = await getSearchIndexingMap();
 
   return rows
-    .map((row) => ({ row, eligibility: mapPublicTranslator(row).indexingEligibility }))
+    .map((row) => ({
+      row,
+      eligibility: mapPublicTranslator(row, {
+        searchIndexingStatus: searchIndexingFor(decisions, row.id).status,
+      }).indexingEligibility,
+    }))
     .filter(({ eligibility }) => eligibility.newVersionIndexable)
-    .filter(({ row }) => isSitemapWorthy(row.slug, withUniquePage.has(row.id)))
     .map(({ row }) => ({ slug: row.slug, updatedAt: row.updatedAt }));
-}
-
-/**
- * Translators whose published editorial draft carries structured unique page
- * blocks. Only these (plus the proven keep-list) are offered to Google in the
- * sitemap until the rest get unique content.
- */
-async function getTranslatorIdsWithUniquePage(): Promise<Set<string>> {
-  try {
-    const rows = await prisma.$queryRaw<Array<{ translatorId: string }>>(Prisma.sql`
-      SELECT DISTINCT "translatorId"
-      FROM "TranslatorEditorialDraft"
-      WHERE status = 'PUBLISHED'
-        AND jsonb_typeof(payload->'page') = 'object'
-    `);
-    return new Set(rows.map((row) => row.translatorId));
-  } catch (error) {
-    console.error("[sitemap] Could not load unique-page translators.", error);
-    return new Set();
-  }
 }
 
 export async function getTranslatorIndexingImpactReport(
@@ -910,8 +917,12 @@ export async function getTranslatorIndexingImpactReport(
     orderBy: [{ slug: "asc" }],
   });
 
+  const decisions = await getSearchIndexingMap();
+
   return rows.map((row) => {
-    const eligibility = mapPublicTranslator(row).indexingEligibility;
+    const eligibility = mapPublicTranslator(row, {
+      searchIndexingStatus: searchIndexingFor(decisions, row.id).status,
+    }).indexingEligibility;
     return {
       slug: row.slug,
       url: new URL(`/translators/${row.slug}`, reportBaseUrl).toString(),
@@ -1006,7 +1017,9 @@ export async function getPublicTranslatorBySlug(slug: string): Promise<PublicTra
     include: publicTranslatorInclude,
   });
 
-  return translator ? mapPublicTranslator(translator) : null;
+  if (!translator) return null;
+  const { status } = await getSearchIndexing(translator.id);
+  return mapPublicTranslator(translator, { searchIndexingStatus: status });
 }
 
 export async function getDefaultPublicTranslator(): Promise<PublicTranslator | null> {
@@ -1026,7 +1039,9 @@ export async function getDefaultPublicTranslator(): Promise<PublicTranslator | n
     orderBy: [{ sortOrder: "asc" }, { updatedAt: "desc" }],
   });
 
-  return fallback ? mapPublicTranslator(fallback) : null;
+  if (!fallback) return null;
+  const { status } = await getSearchIndexing(fallback.id);
+  return mapPublicTranslator(fallback, { searchIndexingStatus: status });
 }
 
 async function queryRuntimeTranslatorBySlug(slug: string): Promise<RuntimeTranslator | null> {
@@ -1190,6 +1205,7 @@ export async function listAdminTranslators(filters: {
   sort?: "updated" | "newest";
 }): Promise<TranslatorListItem[]> {
   const where: Prisma.TranslatorWhereInput = {};
+  const searchDecisions = await getSearchIndexingMap();
 
   if (filters.q) {
     where.OR = [
@@ -1287,6 +1303,8 @@ export async function listAdminTranslators(filters: {
       slug: row.slug,
       currentEditorial: currentEditorialDraft(row),
       latestReviewedPublishedDraft: reviewedDraftFromPayload(row.editorialDrafts[0]?.payload),
+      searchIndexingStatus: searchIndexingFor(searchDecisions, row.id).status,
+      hasUniquePage: payloadHasUniquePage(row.editorialDrafts[0]?.payload),
     });
     return {
     ...row,
@@ -1368,6 +1386,7 @@ export async function getAdminTranslatorDashboard(filters: AdminTranslatorFilter
   const pageSize = [25, 50, 100].includes(filters.pageSize || 25) ? filters.pageSize || 25 : 25;
   const page = Math.max(1, filters.page || 1);
   const baseWhere = buildAdminTranslatorWhere(filters);
+  const searchDecisions = await getSearchIndexingMap();
   const summaryRows = await prisma.translator.findMany({
     where: { archivedAt: null },
     select: adminEditorialAuditSelect,
@@ -1385,6 +1404,8 @@ export async function getAdminTranslatorDashboard(filters: AdminTranslatorFilter
         isActive: row.isActive, archivedAt: row.archivedAt, slug: row.slug,
         currentEditorial: currentEditorialDraft(row),
         latestReviewedPublishedDraft: reviewedDraftFromPayload(row.editorialDrafts[0]?.payload),
+        searchIndexingStatus: searchIndexingFor(searchDecisions, row.id).status,
+        hasUniquePage: payloadHasUniquePage(row.editorialDrafts[0]?.payload),
       });
       const indexingMatch = !filters.indexing || filters.indexing === "all" || (filters.indexing === "indexable" ? eligibility.newVersionIndexable : !eligibility.newVersionIndexable);
       return editorialMatch && indexingMatch;
@@ -1444,6 +1465,8 @@ export async function getAdminTranslatorDashboard(filters: AdminTranslatorFilter
       isActive: row.isActive, archivedAt: row.archivedAt, slug: row.slug,
       currentEditorial: currentEditorialDraft(row),
       latestReviewedPublishedDraft: reviewedDraftFromPayload(row.editorialDrafts[0]?.payload),
+      searchIndexingStatus: searchIndexingFor(searchDecisions, row.id).status,
+      hasUniquePage: payloadHasUniquePage(row.editorialDrafts[0]?.payload),
     });
     const editorialUpdatedAt = [row.editorialContent?.updatedAt, row.updatedAt].filter(Boolean).sort((a, b) => b!.getTime() - a!.getTime())[0] || null;
     return {

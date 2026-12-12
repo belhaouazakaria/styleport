@@ -1,5 +1,6 @@
 import { assessEditorialQuality } from "@/lib/editorial-quality";
 import { isPolicyNoindex } from "@/lib/seo/index-policy";
+import type { SearchIndexingStatus } from "@/lib/seo/search-indexing";
 import type { TranslatorEditorialDraft } from "@/lib/types";
 
 export const CURRENT_REVIEW_ENFORCEMENT_ENABLED = false;
@@ -12,6 +13,8 @@ export const INDEXING_EXCLUSION_REASON_CODES = {
   currentEditorialNotReviewed: "CURRENT_EDITORIAL_NOT_REVIEWED",
   editorialQualityRequirementsNotMet: "EDITORIAL_QUALITY_REQUIREMENTS_NOT_MET",
   policyNoindex: "POLICY_NOINDEX",
+  notSelectedForIndexing: "NOT_SELECTED_FOR_INDEXING",
+  uniquePageMissing: "UNIQUE_PAGE_MISSING",
 } as const;
 
 export type IndexingExclusionReasonCode =
@@ -23,6 +26,10 @@ export interface TranslatorIndexingEligibilityInput {
   slug: string;
   currentEditorial: TranslatorEditorialDraft;
   latestReviewedPublishedDraft: TranslatorEditorialDraft | null;
+  /** The admin's indexing decision (lib/seo/search-indexing.ts). */
+  searchIndexingStatus: SearchIndexingStatus;
+  /** Whether the latest reviewed published editorial draft carries unique page blocks. */
+  hasUniquePage: boolean;
 }
 
 export interface TranslatorIndexingEligibility {
@@ -33,6 +40,8 @@ export interface TranslatorIndexingEligibility {
   technicallyReady: boolean;
   currentVersionReviewed: boolean;
   reviewEnforcementEnabled: boolean;
+  searchIndexingStatus: SearchIndexingStatus;
+  hasUniquePage: boolean;
   newVersionExclusionReasonCodes: IndexingExclusionReasonCode[];
   strictReviewExclusionReasonCodes: IndexingExclusionReasonCode[];
   reasons: string[];
@@ -88,15 +97,20 @@ export function assessTranslatorIndexingEligibility(
   const deployedBaselineIndexable = publiclyAvailable;
   const deployedBaselineRobotsIndexable = publiclyAvailable && quality.technicallyComplete;
   const policyNoindex = isPolicyNoindex(input.slug);
-  const strictReviewIndexable = publiclyAvailable && quality.eligibleForIndexing && !policyNoindex;
+  const selectedForIndexing = input.searchIndexingStatus === "INDEXED";
+  const indexingDecisionMet = selectedForIndexing && input.hasUniquePage;
+  const strictReviewIndexable = publiclyAvailable && quality.eligibleForIndexing && !policyNoindex &&
+    indexingDecisionMet;
   const newVersionIndexable = publiclyAvailable && quality.technicallyComplete && !policyNoindex &&
-    (!reviewEnforcementEnabled || currentVersionReviewed);
+    indexingDecisionMet && (!reviewEnforcementEnabled || currentVersionReviewed);
   const availabilityReasonCodes: IndexingExclusionReasonCode[] = [];
   if (!hasPublicSlug) availabilityReasonCodes.push(INDEXING_EXCLUSION_REASON_CODES.missingPublicSlug);
   if (!input.isActive) availabilityReasonCodes.push(INDEXING_EXCLUSION_REASON_CODES.inactive);
   if (input.archivedAt) availabilityReasonCodes.push(INDEXING_EXCLUSION_REASON_CODES.archived);
 
   if (policyNoindex) availabilityReasonCodes.push(INDEXING_EXCLUSION_REASON_CODES.policyNoindex);
+  if (!selectedForIndexing) availabilityReasonCodes.push(INDEXING_EXCLUSION_REASON_CODES.notSelectedForIndexing);
+  if (!input.hasUniquePage) availabilityReasonCodes.push(INDEXING_EXCLUSION_REASON_CODES.uniquePageMissing);
 
   const newVersionExclusionReasonCodes = [...availabilityReasonCodes];
   if (!quality.technicallyComplete) {
@@ -122,6 +136,12 @@ export function assessTranslatorIndexingEligibility(
   if (!input.isActive) reasons.push("Translator is inactive");
   if (input.archivedAt) reasons.push("Translator is archived");
   if (policyNoindex) reasons.push("Kept out of search indexing by editorial policy (see lib/seo/index-policy.ts)");
+  if (!selectedForIndexing) {
+    reasons.push(input.searchIndexingStatus === "CONTENT_PENDING"
+      ? "Chosen for indexing; waiting for its unique page to be published"
+      : "Not chosen for search indexing");
+  }
+  if (!input.hasUniquePage) reasons.push("No published unique page yet");
   reasons.push(...quality.issues);
 
   return {
@@ -132,6 +152,8 @@ export function assessTranslatorIndexingEligibility(
     technicallyReady: quality.technicallyComplete,
     currentVersionReviewed,
     reviewEnforcementEnabled,
+    searchIndexingStatus: input.searchIndexingStatus,
+    hasUniquePage: input.hasUniquePage,
     newVersionExclusionReasonCodes: [...new Set(newVersionExclusionReasonCodes)],
     strictReviewExclusionReasonCodes: [...new Set(strictReviewExclusionReasonCodes)],
     reasons: [...new Set(reasons)],

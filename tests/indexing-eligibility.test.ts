@@ -39,6 +39,8 @@ describe("translator indexing eligibility", () => {
       slug: "useful-translator",
       currentEditorial: editorial,
       latestReviewedPublishedDraft: null,
+      searchIndexingStatus: "INDEXED",
+      hasUniquePage: true,
     });
     expect(result.deployedBaselineIndexable).toBe(true);
     expect(result.deployedBaselineRobotsIndexable).toBe(true);
@@ -51,14 +53,36 @@ describe("translator indexing eligibility", () => {
   });
 
   it("excludes inactive, archived, and technically incomplete translators", () => {
-    expect(assessTranslatorIndexingEligibility({ isActive: false, archivedAt: null, slug: "inactive", currentEditorial: editorial, latestReviewedPublishedDraft: editorial }).newVersionIndexable).toBe(false);
-    expect(assessTranslatorIndexingEligibility({ isActive: true, archivedAt: new Date(), slug: "archived", currentEditorial: editorial, latestReviewedPublishedDraft: editorial }).newVersionIndexable).toBe(false);
-    const thin = assessTranslatorIndexingEligibility({ isActive: true, archivedAt: null, slug: "thin", currentEditorial: { ...editorial, faq: [] }, latestReviewedPublishedDraft: null });
+    expect(assessTranslatorIndexingEligibility({ isActive: false, archivedAt: null, slug: "inactive", currentEditorial: editorial, latestReviewedPublishedDraft: editorial, searchIndexingStatus: "INDEXED", hasUniquePage: true }).newVersionIndexable).toBe(false);
+    expect(assessTranslatorIndexingEligibility({ isActive: true, archivedAt: new Date(), slug: "archived", currentEditorial: editorial, latestReviewedPublishedDraft: editorial, searchIndexingStatus: "INDEXED", hasUniquePage: true }).newVersionIndexable).toBe(false);
+    const thin = assessTranslatorIndexingEligibility({ isActive: true, archivedAt: null, slug: "thin", currentEditorial: { ...editorial, faq: [] }, latestReviewedPublishedDraft: null, searchIndexingStatus: "INDEXED", hasUniquePage: true });
     expect(thin.deployedBaselineIndexable).toBe(true);
     expect(thin.deployedBaselineRobotsIndexable).toBe(false);
     expect(thin.newVersionIndexable).toBe(false);
     expect(thin.newVersionExclusionReasonCodes).toEqual([
       INDEXING_EXCLUSION_REASON_CODES.technicalEditorialIncomplete,
     ]);
+  });
+
+  it("indexes only translators chosen for indexing that have a unique page", () => {
+    const base = { isActive: true, archivedAt: null, slug: "useful-translator", currentEditorial: editorial, latestReviewedPublishedDraft: editorial };
+
+    const notChosen = assessTranslatorIndexingEligibility({ ...base, searchIndexingStatus: "NOINDEX", hasUniquePage: true });
+    expect(notChosen.newVersionIndexable).toBe(false);
+    expect(notChosen.newVersionExclusionReasonCodes).toContain(INDEXING_EXCLUSION_REASON_CODES.notSelectedForIndexing);
+
+    const pending = assessTranslatorIndexingEligibility({ ...base, searchIndexingStatus: "CONTENT_PENDING", hasUniquePage: false });
+    expect(pending.newVersionIndexable).toBe(false);
+    expect(pending.reasons).toContain("Chosen for indexing; waiting for its unique page to be published");
+
+    const noPage = assessTranslatorIndexingEligibility({ ...base, searchIndexingStatus: "INDEXED", hasUniquePage: false });
+    expect(noPage.newVersionIndexable).toBe(false);
+    expect(noPage.strictReviewIndexable).toBe(false);
+    expect(noPage.newVersionExclusionReasonCodes).toContain(INDEXING_EXCLUSION_REASON_CODES.uniquePageMissing);
+
+    const ready = assessTranslatorIndexingEligibility({ ...base, searchIndexingStatus: "INDEXED", hasUniquePage: true });
+    expect(ready.newVersionIndexable).toBe(true);
+    expect(ready.searchIndexingStatus).toBe("INDEXED");
+    expect(ready.hasUniquePage).toBe(true);
   });
 });
