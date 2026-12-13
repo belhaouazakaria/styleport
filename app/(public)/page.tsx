@@ -336,7 +336,7 @@ export default async function HomePage({ searchParams }: PageProps) {
         {showSeoSections ? (
           <HomeSeoSections
             popular={popular}
-            posts={blogPosts.slice(0, 3).map((post) => ({ slug: post.slug, title: post.title, excerpt: post.excerpt }))}
+            posts={blogPosts.slice(0, 3).map((post) => ({ slug: post.slug, title: post.title, excerpt: post.excerpt, publishedAt: post.publishedAt, wordCount: post.wordCount }))}
           />
         ) : null}
 

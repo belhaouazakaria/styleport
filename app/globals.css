@@ -209,6 +209,12 @@ select:focus {
   clip-path: polygon(0 0, 96% 0, 100% 12%, 100% 88%, 96% 100%, 0 100%, 0 88%, 2.5% 82%, 0 74%, 2.5% 66%, 0 58%, 2.5% 50%, 0 42%, 2.5% 34%, 0 26%, 2.5% 18%, 0 10%);
 }
 
+/* Dark sticker outline. A plain `border-ink` utility loses to the global
+   `* { border-color }` rule above, which sits outside Tailwind's layers. */
+.sticker-border {
+  border-color: var(--color-ink);
+}
+
 .section-kicker {
   display: inline-flex;
   align-items: center;
