@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { volumeSortValue } from "@/lib/seo/keyword-planner";
 import { getSearchIndexingMap, searchIndexingFor } from "@/lib/seo/search-indexing";
 import { getTranslatorListing, invalidateListingCache } from "@/lib/seo/translator-listing";
 
@@ -57,7 +58,13 @@ export async function resolveTranslatorRedirect(slug: string): Promise<string | 
   return redirected ? "/translators" : null;
 }
 
-const STOP_WORDS = new Set(["translator", "the", "a", "an", "and", "of", "to", "speak", "style", "language", "text", "talk", "generator"]);
+// Words too generic to say two translators are about the same thing.
+const STOP_WORDS = new Set([
+  "translator", "the", "a", "an", "and", "of", "to", "in", "speak", "speaking", "speech", "style", "language", "languages",
+  "text", "talk", "generator", "english", "slang", "mode", "words", "voice", "plus", "year", "old", "new", "real",
+]);
+/** Minimum keyword volume (Keyword Planner upper bound) that protects a translator from archiving. */
+export const ARCHIVE_PROTECT_MIN_VOLUME = 1000;
 
 function tokens(value: string) {
   return new Set(value.toLowerCase().split(/[^a-z0-9]+/).filter((token) => token && !STOP_WORDS.has(token)));
@@ -85,10 +92,11 @@ export interface KeptTranslator {
 }
 
 /**
- * Picks the closest kept translator: best name overlap, preferring the same
- * category, then the most used kept translator in a shared category. Returns
- * null when nothing shares a category or a name word (redirect to the
- * directory instead).
+ * Picks the kept translator whose name is about the same thing (shares a
+ * distinctive word), preferring the same category and then the most used.
+ * Returns null when no kept translator shares a distinctive word: those
+ * redirect to the directory rather than to an unrelated translator, which
+ * search engines would treat like a dead page anyway.
  */
 export function pickRedirectTarget(candidate: ArchiveCandidate, kept: KeptTranslator[]): string | null {
   const own = tokens(`${candidate.name} ${candidate.slug}`);
@@ -97,7 +105,7 @@ export function pickRedirectTarget(candidate: ArchiveCandidate, kept: KeptTransl
     if (item.slug === candidate.slug) continue;
     const sameCategory = item.categorySlugs.some((slug) => candidate.categorySlugs.includes(slug));
     const nameScore = similarity(own, tokens(`${item.name} ${item.slug}`));
-    if (!sameCategory && nameScore === 0) continue;
+    if (nameScore === 0) continue;
     // Name overlap dominates; category match and popularity break ties.
     const score = nameScore * 10 + (sameCategory ? 1 : 0) + Math.min(item.recentUses, 1000) / 100_000;
     if (!best || score > best.score) best = { slug: item.slug, score };
@@ -112,7 +120,10 @@ export interface ArchivePlanItem {
   redirectTo: string | null;
 }
 
-/** Translators to archive: old enough, unused, no unique page, not chosen for search, not linked from the blog. */
+/**
+ * Translators to archive: old enough, unused, no unique page, not chosen for
+ * search, no meaningful search volume, not linked from the blog.
+ */
 export async function planUnusedTranslatorArchive(options: { now?: Date; blogSlugs?: string[] } = {}): Promise<ArchivePlanItem[]> {
   const now = options.now ?? new Date();
   const createdBefore = new Date(now.getTime() - ARCHIVE_MIN_AGE_DAYS * DAY_MS);
@@ -150,6 +161,8 @@ export async function planUnusedTranslatorArchive(options: { now?: Date; blogSlu
       !listing.uniquePageIds.has(row.id) &&
       !listing.listedSet.has(row.id) &&
       searchIndexingFor(decisions, row.id).status === "NOINDEX" &&
+      // Translators with real search demand stay (unlinked) for a future guide.
+      volumeSortValue(searchIndexingFor(decisions, row.id).keywordVolume) < ARCHIVE_PROTECT_MIN_VOLUME &&
       !protectedSlugs.has(row.slug),
     )
     .map((row) => ({
