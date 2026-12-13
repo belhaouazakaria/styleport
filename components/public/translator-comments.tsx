@@ -11,6 +11,22 @@ interface TranslatorCommentsProps {
 export async function TranslatorComments({ translatorId, translatorSlug }: TranslatorCommentsProps) {
   const comments = await listPublicTranslatorComments(translatorId);
 
+  // With no comments yet, show a small collapsed feedback form instead of an
+  // empty "What people are saying" block on every page.
+  if (!comments.length) {
+    return (
+      <section id="translator-comments" className="mx-auto mt-10 w-full max-w-4xl px-4 sm:px-6 lg:px-8">
+        <details className="group rounded-[1.2rem] border border-dashed border-brand-300 bg-white/70 p-4">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-bold text-ink">
+            <MessageCircleMore aria-hidden="true" className="h-4 w-4 text-brand-700" />
+            Share feedback on this translator
+          </summary>
+          <TranslatorCommentForm translatorSlug={translatorSlug} />
+        </details>
+      </section>
+    );
+  }
+
   return (
     <section id="translator-comments" className="mx-auto mt-10 w-full max-w-4xl px-4 sm:px-6 lg:px-8" aria-labelledby="translator-comments-heading">
       <div className="relative overflow-hidden rounded-[1.65rem] border border-brand-200 bg-[#FFF9F4] p-4 shadow-[0_12px_35px_rgba(15,23,42,0.06)] sm:p-6">

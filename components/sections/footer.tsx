@@ -48,6 +48,11 @@ export function Footer({ platformName }: FooterProps) {
                   About SayTwist
                 </Link>
               </li>
+              <li>
+                <Link href="/editorial-policy" className="text-white/80 transition hover:text-brand-300">
+                  Editorial Policy
+                </Link>
+              </li>
             </ul>
           </div>
 

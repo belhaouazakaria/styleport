@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { listedTranslatorWhere } from "@/lib/seo/translator-listing";
 import { getAppBaseUrl } from "@/lib/env";
 import { generateBlogDraft, toBlogPost, type BlogTextProvider, type BlogTranslatorRef } from "@/lib/blog/generate";
 import { appendBlogEvent, listBlogPosts, saveBlogPost } from "@/lib/blog/store";
@@ -36,7 +37,8 @@ export function isAutoPostDue(posts: Pick<BlogPost, "publishedAt" | "source" | "
 
 export async function loadActiveTranslatorRefs(): Promise<BlogTranslatorRef[]> {
   const rows = await prisma.translator.findMany({
-    where: { isActive: true, archivedAt: null, slug: { not: "" } },
+    // Only listed translators: the blog should not point readers at unlisted pages.
+    where: { isActive: true, archivedAt: null, slug: { not: "" }, ...(await listedTranslatorWhere()) },
     select: { slug: true, name: true, shortDescription: true },
     orderBy: [{ sortOrder: "asc" }, { updatedAt: "desc" }],
   });

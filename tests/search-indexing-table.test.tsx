@@ -13,6 +13,7 @@ function row(overrides: Partial<SearchIndexingAdminRow>): SearchIndexingAdminRow
     status: "NOINDEX", live: false, policyLocked: false, hasUniquePage: false,
     targetKeyword: "jester translator", keywordVolume: null, volumeSort: -1,
     gscImpressions: 0, gscClicks: 0, uses90: 0, isNew: false,
+    listed: false, listingReason: "LOW_USE", listingOverride: null, uses30: 0,
     reviewedAt: null, decidedAt: null, decidedBy: null, history: [],
     ...overrides,
   };
@@ -24,7 +25,7 @@ const data: SearchIndexingAdminData = {
     row({ id: "b", slug: "love-translator", name: "Love", status: "INDEXED", live: true, hasUniquePage: true, keywordVolume: "1K-10K", volumeSort: 10000 }),
     row({ id: "c", slug: "cupcakke-translator", name: "Cupcakke", policyLocked: true }),
   ],
-  summary: { total: 3, live: 1, indexed: 1, pending: 0, noindex: 2, undecided: 2, newUndecided: 0, policyLocked: 1 },
+  summary: { total: 3, live: 1, indexed: 1, pending: 0, noindex: 2, undecided: 2, newUndecided: 0, policyLocked: 1, listed: 1 },
   weeklyIndexed: 1,
   weeklyCap: 10,
   gscSince: null,

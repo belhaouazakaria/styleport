@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { Footer } from "@/components/sections/footer";
 import { Navbar } from "@/components/sections/navbar";
@@ -159,6 +160,44 @@ export default async function AboutPage() {
               or high-stakes workplace communication. Keep the source, compare
               the result, verify every fact, and ask an appropriately qualified
               person when the consequences matter.
+            </p>
+          </div>
+        </section>
+
+        <section className="border-border mx-auto mt-10 w-full max-w-4xl border-t border-dashed px-4 pt-9 sm:px-6 lg:px-8">
+          <p className="section-kicker">Behind SayTwist</p>
+          <h2 className="font-display text-ink mt-2 text-3xl font-bold tracking-tight">
+            Who makes SayTwist and how
+          </h2>
+          <div className="text-muted-ink mt-4 space-y-4 text-base leading-7">
+            <p>
+              SayTwist is an independent website run by the SayTwist editorial team. It is free to use and is supported by
+              advertising. It is not affiliated with any AI company, brand, show, game or person named in a translator.
+            </p>
+            <p>
+              Translators run on AI language models and follow written instructions that keep your meaning, facts and
+              intent. New translators are tested with sample text before they go live. Translators with a full guide have
+              a page written for that style, with examples and notes on when it works, read and approved by the editorial
+              team before publishing.
+            </p>
+            <p>
+              We look after the catalog over time: translators people use are improved and given full guides, and ones
+              nobody uses are retired and redirected to the closest translator we keep. The details are in our{" "}
+              <Link href="/editorial-policy" className="text-brand-700 font-semibold hover:underline">
+                editorial policy
+              </Link>
+              .
+            </p>
+            <p>
+              Found a wrong or unhelpful result, or have an idea for a translator? Write to{" "}
+              <a href="mailto:hello@saytwist.com" className="text-brand-700 font-semibold hover:underline">
+                hello@saytwist.com
+              </a>{" "}
+              or use the{" "}
+              <Link href="/contact" className="text-brand-700 font-semibold hover:underline">
+                contact page
+              </Link>
+              .
             </p>
           </div>
         </section>

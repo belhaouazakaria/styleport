@@ -8,15 +8,15 @@ import { Footer } from "@/components/sections/footer";
 import { Navbar } from "@/components/sections/navbar";
 import { getPublicTranslatorDirectory } from "@/lib/data/translators";
 import { getAppBaseUrl } from "@/lib/env";
-import { isPolicyNoindex } from "@/lib/seo/index-policy";
+import { CATEGORY_HUB_INTROS } from "@/lib/seo/category-hubs";
 import { getAppSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: { absolute: "All AI Text Translators and Style Rewriters | SayTwist" },
+  title: { absolute: "AI Text Translators and Style Rewriters by Category | SayTwist" },
   description:
-    "Browse every SayTwist translator by category: tone and style rewriters, slang and character voices, historical English, professional writing and language tools.",
+    "SayTwist translators grouped by what they are for: elegant and historical English, funny rewrites, professional writing, roleplay voices and social posts.",
   alternates: { canonical: "/translators" },
   robots: { index: true, follow: true },
 };
@@ -24,10 +24,8 @@ export const metadata: Metadata = {
 export default async function TranslatorsDirectoryPage() {
   const [settings, groups] = await Promise.all([getAppSettings(), getPublicTranslatorDirectory()]);
   const baseUrl = getAppBaseUrl().toString().replace(/\/$/, "");
-  const visibleGroups = groups
-    .map((group) => ({ ...group, translators: group.translators.filter((item) => !isPolicyNoindex(item.slug)) }))
-    .filter((group) => group.translators.length > 0);
-  const total = visibleGroups.reduce((sum, group) => sum + group.translators.length, 0);
+  // Only listed translators reach this page (policy-locked and rarely used ones are left out).
+  const visibleGroups = groups.filter((group) => group.translators.length > 0);
 
   return (
     <div className="relative overflow-x-hidden">
@@ -48,10 +46,11 @@ export default async function TranslatorsDirectoryPage() {
       />
       <main className="mx-auto w-full max-w-7xl px-4 pb-14 pt-7 sm:px-6 sm:pt-12 lg:px-8">
         <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: "Translators" }]} />
-        <h1 className="font-display mt-4 text-4xl font-bold tracking-tight text-ink sm:text-5xl">All translators</h1>
+        <h1 className="font-display mt-4 text-4xl font-bold tracking-tight text-ink sm:text-5xl">Translators by category</h1>
         <p className="mt-3 max-w-3xl text-base leading-7 text-muted-ink">
-          {total} AI text translators that rewrite your words in a different tone, style or voice. Pick a category to
-          jump to it, then open a translator to try it with your own text.
+          Each SayTwist translator rewrites your text in one specific voice while keeping what you meant. They are
+          grouped below by what people use them for. Translators marked “Full guide” have a detailed page with
+          examples, a word list and notes on when the style works and when it does not.
         </p>
         <nav aria-label="Categories" className="mt-6 flex flex-wrap gap-2">
           {visibleGroups.map((group) => (
@@ -70,6 +69,11 @@ export default async function TranslatorsDirectoryPage() {
               <h2 className="font-display text-3xl font-bold tracking-tight text-ink">{group.category?.name || "Other"}</h2>
               <span className="rounded-full bg-brand-100 px-3 py-1 text-xs font-bold text-brand-800">{group.translators.length} translators</span>
             </div>
+            {(group.category && CATEGORY_HUB_INTROS[group.category.slug]) || group.category?.description ? (
+              <p className="mt-4 max-w-3xl text-base leading-7 text-muted-ink">
+                {(group.category && CATEGORY_HUB_INTROS[group.category.slug]) || group.category?.description}
+              </p>
+            ) : null}
             <ul className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {group.translators.map((item, index) => (
                 <li key={item.slug} className="group relative flex flex-col rounded-[1.25rem] border border-border bg-white/80 p-5 shadow-[var(--shadow-soft)] transition hover:-translate-y-1 hover:bg-white">
@@ -81,7 +85,9 @@ export default async function TranslatorsDirectoryPage() {
                   >
                     {item.name.slice(0, 1).toUpperCase()}
                   </span>
-                  {item.isNew ? (
+                  {item.hasGuide ? (
+                    <span className="absolute right-4 top-4 rounded-full bg-brand-100 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-brand-800">Full guide</span>
+                  ) : item.isNew ? (
                     <span className="absolute right-4 top-4 rounded-full bg-accent-100 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-accent-700">New</span>
                   ) : null}
                   <h3 className="font-display text-xl font-bold leading-tight text-ink">
