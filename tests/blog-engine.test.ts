@@ -14,6 +14,7 @@ vi.mock("@/lib/prisma", () => ({
     },
   },
 }));
+vi.mock("@/lib/seo/translator-listing", () => ({ listedTranslatorWhere: async () => ({}) }));
 vi.mock("@/lib/env", () => ({ getAppBaseUrl: () => new URL("https://saytwist.com"), getServerEnv: () => ({}) }));
 vi.mock("@/lib/openai", () => ({ generateOpenAIText: vi.fn() }));
 

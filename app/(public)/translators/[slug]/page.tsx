@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { AdDeviceType, AdPageType, AdPlacementType } from "@prisma/client";
 import { cache } from "react";
 
@@ -25,6 +25,7 @@ import { LanguageAccuracyNotice } from "@/components/public/language-accuracy-no
 import { needsLanguageAccuracyNotice } from "@/lib/seo/index-policy";
 import { buildTranslatorDescription, buildTranslatorTitle } from "@/lib/seo/translator-metadata";
 import { buildTranslatorJsonLd } from "@/lib/seo/structured-data";
+import { resolveTranslatorRedirect } from "@/lib/seo/translator-archive";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -38,16 +39,6 @@ export const dynamic = "force-dynamic";
 
 const loadPublicTranslatorBySlug = cache(async (slug: string) => getPublicTranslatorBySlug(slug));
 const loadTranslatorPage = cache(async (translatorId: string) => getPublishedTranslatorPage(translatorId));
-
-function deriveUseCaseTitle(content: string, index: number) {
-  const normalized = content.replace(/^[\s•*-]+/, "").trim();
-  const clause = normalized.split(/[:—–.!?]/, 1)[0]?.trim();
-  if (clause && clause.length >= 3 && clause.length <= 42 && clause.length < normalized.length) return clause;
-  const words = normalized.split(/\s+/).filter(Boolean);
-  if (!words.length) return `Use case ${index + 1}`;
-  const label = words.slice(0, 4).join(" ");
-  return words.length > 4 ? `${label}…` : label;
-}
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { slug } = await params;
@@ -125,6 +116,9 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
   const translator = await loadPublicTranslatorBySlug(slug);
 
   if (!translator) {
+    // Archived translators permanently redirect to their closest kept translator.
+    const target = await resolveTranslatorRedirect(slug);
+    if (target) permanentRedirect(target);
     notFound();
   }
 
@@ -136,7 +130,8 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
         hasSteps: translator.editorial.howToUse.length > 0,
         hasTips: translator.editorial.tips.length > 0,
         hasAbout: Boolean(translator.editorial.about),
-        hasDifference: Boolean(translator.editorial.differenceDescription),
+        // "What makes this twist different" read like generator notes; never shown.
+        hasDifference: false,
         hasFaq: translator.editorial.faq.length > 0,
       })
     : null;
@@ -266,45 +261,15 @@ export default async function TranslatorSlugPage({ params }: PageProps) {
           </section>
         ) : null}
 
-        {translator.editorial.bestUses.length || translator.editorial.howToUse.length ? (
-          <section id="best-uses" className="mx-auto mt-10 w-full max-w-7xl border-y border-dashed border-border px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-            <div className="grid gap-9 lg:grid-cols-[1.15fr_0.85fr] lg:gap-12">
-              {translator.editorial.bestUses.length ? (
-                <div className="min-w-0">
-                  <p className="section-kicker">Good fit for</p>
-                  <h2 className="font-display mt-1 text-3xl font-bold tracking-tight text-ink">Best uses</h2>
-                  <p className="mt-2 max-w-xl text-sm leading-6 text-muted-ink">A few situations where this twist is especially useful.</p>
-                  <ul className="mt-5 grid gap-3 sm:grid-cols-2" aria-label="Best use cases">
-                    {translator.editorial.bestUses.map((item, index) => (
-                      <li key={item.sortOrder} className="group relative min-w-0 overflow-hidden rounded-[1.15rem] border border-brand-200 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.05)] transition motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-[0_12px_30px_rgba(20,184,166,0.12)]">
-                        <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${index % 3 === 0 ? "bg-brand-500" : index % 3 === 1 ? "bg-[#FF7A59]" : "bg-[#60C5F7]"}`} />
-                        <div className="flex items-start gap-3">
-                          <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-display text-xs font-bold ${index % 3 === 0 ? "bg-brand-100 text-brand-900" : index % 3 === 1 ? "bg-[#fff0eb] text-[#b63f22]" : "bg-[#eaf7ff] text-[#17658c]"}`}>{String(index + 1).padStart(2, "0")}</span>
-                          <div className="min-w-0">
-                            <h3 className="font-display break-words text-base font-bold leading-5 text-ink">{deriveUseCaseTitle(item.content, index)}</h3>
-                            <p className="mt-1.5 break-words text-sm leading-5 text-muted-ink">{item.content}</p>
-                          </div>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-              {translator.editorial.howToUse.length ? (
-                <div className="min-w-0 lg:border-l lg:border-border lg:pl-10">
-                  <p className="section-kicker">A simple starting point</p>
-                  <h2 className="font-display mt-1 text-2xl font-bold text-ink">How to use it</h2>
-                  <ol className="mt-5 space-y-3">{translator.editorial.howToUse.map((item, index) => <li key={item.sortOrder} className="flex gap-3 text-sm leading-6 text-muted-ink"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-xs font-bold text-white">{index + 1}</span><span className="min-w-0 break-words">{item.content}</span></li>)}</ol>
-                </div>
-              ) : null}
+        {/* Pages without a unique guide skip the stock "Best uses", "Tips" and
+            "What makes this twist different" blocks: they were generic filler. */}
+        {translator.editorial.howToUse.length ? (
+          <section className="mx-auto mt-10 w-full max-w-4xl px-4 sm:px-6 lg:px-8">
+            <div className="border-t border-dashed border-border pt-8">
+              <p className="section-kicker">A simple starting point</p>
+              <h2 className="font-display mt-1 text-2xl font-bold text-ink">How to use it</h2>
+              <ol className="mt-5 space-y-3">{translator.editorial.howToUse.map((item, index) => <li key={item.sortOrder} className="flex gap-3 text-sm leading-6 text-muted-ink"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-xs font-bold text-white">{index + 1}</span><span className="min-w-0 break-words">{item.content}</span></li>)}</ol>
             </div>
-          </section>
-        ) : null}
-
-        {translator.editorial.tips.length || translator.editorial.differenceDescription ? (
-          <section className="mx-auto mt-10 grid w-full max-w-7xl gap-8 px-4 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:px-8">
-            {translator.editorial.tips.length ? <div className="rounded-[1.4rem] bg-[#fff0c7] p-5 sm:p-6"><p className="section-kicker">Tiny moves, better results</p><h2 className="font-display mt-1 text-2xl font-bold text-ink">Tips for better results</h2><ul className="mt-4 space-y-3 text-sm leading-6 text-ink/75">{translator.editorial.tips.map((item) => <li key={item.sortOrder} className="flex gap-2"><span className="text-accent-600">✦</span><span>{item.content}</span></li>)}</ul></div> : null}
-            {translator.editorial.differenceDescription ? <div className="border-t border-border pt-5 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0"><p className="section-kicker">The SayTwist angle</p><h2 className="font-display mt-1 text-2xl font-bold text-ink">What makes this twist different</h2><p className="mt-3 text-sm leading-7 text-muted-ink">{translator.editorial.differenceDescription}</p></div> : null}
           </section>
         ) : null}
 

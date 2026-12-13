@@ -13,7 +13,7 @@ import type {
   SearchIndexingAdminRow,
 } from "@/lib/seo/search-indexing-admin";
 
-type Filter = "all" | "new" | "undecided" | "volume" | "search" | "pending" | "indexed" | "live" | "no-page" | "locked";
+type Filter = "all" | "new" | "undecided" | "volume" | "search" | "pending" | "indexed" | "live" | "no-page" | "locked" | "linked" | "unlinked";
 type Sort = "volume" | "impressions" | "uses" | "newest" | "name";
 
 const FILTERS: Array<{ value: Filter; label: string }> = [
@@ -27,7 +27,19 @@ const FILTERS: Array<{ value: Filter; label: string }> = [
   { value: "live", label: "Live in search" },
   { value: "no-page", label: "No unique page" },
   { value: "locked", label: "Policy locked" },
+  { value: "linked", label: "Linked from navigation" },
+  { value: "unlinked", label: "Unlinked (direct link only)" },
 ];
+
+const LISTING_LABELS: Record<string, string> = {
+  OVERRIDE_LISTED: "Pinned by admin",
+  OVERRIDE_UNLISTED: "Hidden by admin",
+  POLICY_LOCKED: "Policy locked",
+  UNIQUE_PAGE: "Has a full guide",
+  SEARCH_SELECTED: "Chosen for search",
+  RECENT_USE: "10+ uses in 30 days",
+  LOW_USE: "Fewer than 10 uses in 30 days",
+};
 
 const SORTS: Array<{ value: Sort; label: string }> = [
   { value: "volume", label: "Search volume" },
@@ -54,6 +66,8 @@ function matchesFilter(row: SearchIndexingAdminRow, filter: Filter) {
     case "live": return row.live;
     case "no-page": return !row.hasUniquePage;
     case "locked": return row.policyLocked;
+    case "linked": return row.listed;
+    case "unlinked": return !row.listed;
     default: return true;
   }
 }
@@ -217,6 +231,27 @@ export function SearchIndexingTable({ data }: { data: SearchIndexingAdminData })
     router.refresh();
   }
 
+  async function setListing(translatorIds: string[], override: "LISTED" | "UNLISTED" | null) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/admin/seo/indexing/listing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ translatorIds, override }),
+      });
+      const body = await response.json();
+      if (!response.ok || !body.ok) throw new Error(body?.error?.message || "Could not update linking.");
+      setMessage({ tone: "ok", text: `Linking updated for ${body.updated} translator(s).` });
+      setSelected(new Set());
+      router.refresh();
+    } catch (error) {
+      setMessage({ tone: "error", text: error instanceof Error ? error.message : "Could not update linking." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function runImport(text: string, apply: boolean) {
     setBusy(true);
     setMessage(null);
@@ -262,7 +297,7 @@ export function SearchIndexingTable({ data }: { data: SearchIndexingAdminData })
         <Stat label="Waiting for content" value={summary.pending} hint="Chosen, no unique page yet" />
         <Stat label="Noindex" value={summary.noindex} />
         <Stat label="Never decided" value={summary.undecided} hint={summary.newUndecided ? `${summary.newUndecided} created since launch` : undefined} />
-        <Stat label="Policy locked" value={summary.policyLocked} hint="lib/seo/index-policy.ts" />
+        <Stat label="Linked from navigation" value={summary.listed} hint={`${summary.total - summary.listed} reachable by direct link only`} />
         <Stat
           label="Went live, last 7 days"
           value={`${data.weeklyIndexed} / ${data.weeklyCap}`}
@@ -380,6 +415,10 @@ export function SearchIndexingTable({ data }: { data: SearchIndexingAdminData })
               {ACTION_LABELS[action]}
             </button>
           ))}
+          <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+          <button type="button" disabled={busy} onClick={() => setListing([...selected], "LISTED")} className="rounded-xl border border-border px-3 py-2 text-xs font-bold hover:border-brand-300 disabled:opacity-50">Pin linked</button>
+          <button type="button" disabled={busy} onClick={() => setListing([...selected], "UNLISTED")} className="rounded-xl border border-border px-3 py-2 text-xs font-bold hover:border-brand-300 disabled:opacity-50">Unlink</button>
+          <button type="button" disabled={busy} onClick={() => setListing([...selected], null)} className="rounded-xl border border-border px-3 py-2 text-xs font-bold hover:border-brand-300 disabled:opacity-50">Automatic linking</button>
           <button type="button" onClick={() => setSelected(new Set())} className="ml-auto text-xs font-semibold text-muted-ink hover:text-ink">Clear</button>
         </section>
       ) : null}
@@ -399,6 +438,7 @@ export function SearchIndexingTable({ data }: { data: SearchIndexingAdminData })
               <th className="px-3 py-3">Translator</th>
               <th className="px-3 py-3">Status</th>
               <th className="px-3 py-3">Unique page</th>
+              <th className="px-3 py-3">Linked</th>
               <th className="px-3 py-3">Target keyword</th>
               <th className="px-3 py-3">Monthly searches</th>
               <th className="px-3 py-3 text-right" title={data.gscSince ? `Stored Search Console data since ${data.gscSince}` : "No stored Search Console data yet"}>
@@ -434,6 +474,10 @@ export function SearchIndexingTable({ data }: { data: SearchIndexingAdminData })
                 </td>
                 <td className="px-3 py-3"><StatusCell row={row} /></td>
                 <td className="px-3 py-3 text-xs">{row.hasUniquePage ? <span className="font-semibold text-emerald-700">Published</span> : <span className="text-muted-ink">None</span>}</td>
+                <td className="px-3 py-3 text-xs">
+                  <span className={row.listed ? "font-semibold text-emerald-700" : "text-muted-ink"}>{row.listed ? "Linked" : "Direct link only"}</span>
+                  <span className="block text-[11px] text-muted-ink">{row.listingReason ? LISTING_LABELS[row.listingReason] : ""}{row.listingOverride ? "" : ` · ${row.uses30} uses/30d`}</span>
+                </td>
                 <td className="px-3 py-3">
                   <InlineField
                     key={`kw-${row.id}-${row.targetKeyword}`}
@@ -482,7 +526,7 @@ export function SearchIndexingTable({ data }: { data: SearchIndexingAdminData })
               </tr>
             ))}
             {!rows.length ? (
-              <tr><td colSpan={10} className="px-3 py-10 text-center text-sm text-muted-ink">No translators match this view.</td></tr>
+              <tr><td colSpan={11} className="px-3 py-10 text-center text-sm text-muted-ink">No translators match this view.</td></tr>
             ) : null}
           </tbody>
         </table>

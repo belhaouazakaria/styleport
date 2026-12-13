@@ -11,6 +11,7 @@ const STATIC_INDEXABLE_ROUTES = [
   "/",
   "/translators",
   "/about",
+  "/editorial-policy",
   "/contact",
   "/privacy",
   "/terms",

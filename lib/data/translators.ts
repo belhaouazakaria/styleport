@@ -10,7 +10,7 @@ import { logWarn } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { assessTranslatorIndexingEligibility } from "@/lib/indexing-eligibility";
 import { getAppBaseUrl } from "@/lib/env";
-import { SITEMAP_KEEP_SLUGS } from "@/lib/seo/sitemap-keep";
+import { getTranslatorListingSafe, listedTranslatorWhere } from "@/lib/seo/translator-listing";
 import {
   getSearchIndexing,
   getSearchIndexingMap,
@@ -684,7 +684,7 @@ export async function getPublicCategories() {
 }
 
 export async function getDiscoveryResult(query: DiscoveryQuery): Promise<DiscoveryResult> {
-  const where = discoveryWhere(query);
+  const where: Prisma.TranslatorWhereInput = { AND: [discoveryWhere(query), await listedTranslatorWhere()] };
 
   const [total, translators, categories] = await Promise.all([
     prisma.translator.count({ where }),
@@ -713,10 +713,12 @@ export async function getDiscoveryResult(query: DiscoveryQuery): Promise<Discove
 }
 
 async function querySearchSuggestionsFromDb(query: string, limit: number) {
+  const listed = await listedTranslatorWhere();
   const rows = await prisma.translator.findMany({
     where: {
       isActive: true,
       archivedAt: null,
+      ...listed,
       OR: [
         { name: { contains: query, mode: "insensitive" } },
         { slug: { contains: query, mode: "insensitive" } },
@@ -817,12 +819,14 @@ export async function getFeaturedPublicTranslators(limit = 6): Promise<PublicTra
       : fallbackOrder;
 
   let translators: Prisma.TranslatorGetPayload<{ include: typeof publicTranslatorInclude }>[] = [];
+  const listed = await listedTranslatorWhere();
   try {
     translators = await prisma.translator.findMany({
       where: {
         isActive: true,
         isFeatured: true,
         archivedAt: null,
+        ...listed,
       },
       include: publicTranslatorInclude,
       orderBy: preferredOrder,
@@ -841,6 +845,7 @@ export async function getFeaturedPublicTranslators(limit = 6): Promise<PublicTra
           isActive: true,
           isFeatured: true,
           archivedAt: null,
+          ...listed,
         },
         include: publicTranslatorInclude,
         orderBy: fallbackOrder,
@@ -870,6 +875,7 @@ export async function getNewestPublicTranslators(limit = 3): Promise<PublicTrans
     where: {
       isActive: true,
       archivedAt: null,
+      ...(await listedTranslatorWhere()),
     },
     include: publicTranslatorInclude,
     orderBy: [{ createdAt: "desc" }, { updatedAt: "desc" }],
@@ -969,8 +975,9 @@ export async function getRelatedPublicTranslators(params: {
       }
     : {};
 
+  const listed = await listedTranslatorWhere();
   const ring = await prisma.translator.findMany({
-    where: { isActive: true, archivedAt: null, slug: { not: "" }, ...categoryFilter },
+    where: { isActive: true, archivedAt: null, slug: { not: "" }, ...categoryFilter, ...listed },
     select: { id: true },
     orderBy: [{ slug: "asc" }],
   });
@@ -992,7 +999,7 @@ export async function getRelatedPublicTranslators(params: {
 
   const existingIds = new Set<string>([params.currentTranslatorId, ...neighbourIds]);
   const fallbackRows = await prisma.translator.findMany({
-    where: { id: { notIn: Array.from(existingIds) }, isActive: true, archivedAt: null },
+    where: { AND: [{ id: { notIn: Array.from(existingIds) } }, listed], isActive: true, archivedAt: null },
     include: publicTranslatorInclude,
     orderBy: [{ isFeatured: "desc" }, { sortOrder: "asc" }, { updatedAt: "desc" }],
     take: limit,
@@ -1507,6 +1514,7 @@ export async function getNewestPublicTranslatorsPage(params: { page: number; pag
   const where: Prisma.TranslatorWhereInput = {
     isActive: true,
     archivedAt: null,
+    ...(await listedTranslatorWhere()),
   };
 
   const [total, rows] = await Promise.all([
@@ -1527,6 +1535,47 @@ export async function getNewestPublicTranslatorsPage(params: { page: number; pag
     pageSize,
     totalPages: Math.max(1, Math.ceil(total / pageSize)),
   };
+}
+
+/**
+ * The homepage catalog: listed translators in listing order (translators with
+ * a full guide first, then the most used), paginated.
+ */
+export async function getListedCatalogPage(params: { page: number; pageSize: number }) {
+  const page = Math.max(1, params.page || 1);
+  const pageSize = Math.max(1, params.pageSize || 12);
+  const listing = await getTranslatorListingSafe();
+  const ids = listing.listedIds.slice((page - 1) * pageSize, page * pageSize);
+  const rows = ids.length
+    ? await prisma.translator.findMany({ where: { id: { in: ids }, isActive: true, archivedAt: null }, include: publicTranslatorInclude })
+    : [];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const total = listing.listedIds.length;
+  return {
+    translators: ids.map((id) => byId.get(id)).filter((row): row is NonNullable<typeof row> => Boolean(row)).map((row) => mapPublicTranslator(row)),
+    total,
+    page,
+    pageSize,
+    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+  };
+}
+
+/** Homepage "featured": listed translators with a full guide, most used first, padded with the most used listed ones. */
+export async function getHomepageFeaturedTranslators(limit = 6): Promise<PublicTranslator[]> {
+  const listing = await getTranslatorListingSafe();
+  const withGuide = listing.listedIds.filter((id) => listing.uniquePageIds.has(id));
+  const ids = [...withGuide, ...listing.listedIds.filter((id) => !listing.uniquePageIds.has(id))].slice(0, limit);
+  if (!ids.length) return [];
+  const rows = await prisma.translator.findMany({ where: { id: { in: ids }, isActive: true, archivedAt: null }, include: publicTranslatorInclude });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ids.map((id) => byId.get(id)).filter((row): row is NonNullable<typeof row> => Boolean(row)).map((row) => mapPublicTranslator(row));
+}
+
+/** Keeps only the slugs of listed translators, in the given order. */
+export async function filterListedSlugs(slugs: string[]) {
+  const listing = await getTranslatorListingSafe();
+  const listedSlugs = new Set([...listing.details.values()].filter((detail) => detail.listed).map((detail) => detail.slug));
+  return slugs.filter((slug) => listedSlugs.has(slug));
 }
 
 function normalizeTranslatorInput(rawInput: TranslatorUpsertInput) {
@@ -2158,28 +2207,35 @@ export async function getAdminOverviewStats(days = 30) {
 
 
 export interface PublicTranslatorDirectoryGroup {
-  category: { name: string; slug: string } | null;
-  translators: Array<{ name: string; slug: string; shortDescription: string; isNew: boolean }>;
+  category: { name: string; slug: string; description: string | null } | null;
+  translators: Array<{ name: string; slug: string; shortDescription: string; isNew: boolean; hasGuide: boolean }>;
 }
 
-/** Every publicly indexable translator, grouped by primary category, for the /translators directory. */
+/**
+ * Listed translators grouped by primary category for the /translators hubs.
+ * Within a category, translators with a full guide come first, then the most
+ * used. Unlisted translators are left out (see lib/seo/translator-listing.ts).
+ */
 export async function getPublicTranslatorDirectory(): Promise<PublicTranslatorDirectoryGroup[]> {
+  const listing = await getTranslatorListingSafe();
+  const order = new Map(listing.listedIds.map((id, index) => [id, index]));
   const rows = await prisma.translator.findMany({
-    where: { isActive: true, archivedAt: null, slug: { not: "" } },
+    where: { isActive: true, archivedAt: null, slug: { not: "" }, id: { in: listing.listedIds } },
     select: {
+      id: true,
       name: true,
       slug: true,
       shortDescription: true,
       createdAt: true,
-      primaryCategory: { select: { name: true, slug: true, isActive: true, archivedAt: true, sortOrder: true } },
+      primaryCategory: { select: { name: true, slug: true, description: true, isActive: true, archivedAt: true, sortOrder: true } },
       categories: {
-        select: { category: { select: { name: true, slug: true, isActive: true, archivedAt: true, sortOrder: true } } },
+        select: { category: { select: { name: true, slug: true, description: true, isActive: true, archivedAt: true, sortOrder: true } } },
         orderBy: { sortOrder: "asc" },
       },
     },
-    orderBy: [{ name: "asc" }],
   });
-  const newSince = Date.now() - 7 * 86_400_000;
+  rows.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  const newSince = Date.now() - 14 * 86_400_000;
 
   const groups = new Map<string, PublicTranslatorDirectoryGroup & { sortOrder: number }>();
   for (const row of rows) {
@@ -2188,12 +2244,18 @@ export async function getPublicTranslatorDirectory(): Promise<PublicTranslatorDi
     const key = primary?.slug || "__none__";
     if (!groups.has(key)) {
       groups.set(key, {
-        category: primary ? { name: primary.name, slug: primary.slug } : null,
+        category: primary ? { name: primary.name, slug: primary.slug, description: primary.description?.trim() || null } : null,
         translators: [],
         sortOrder: primary?.sortOrder ?? 9999,
       });
     }
-    groups.get(key)!.translators.push({ name: row.name, slug: row.slug, shortDescription: row.shortDescription, isNew: row.createdAt.getTime() >= newSince });
+    groups.get(key)!.translators.push({
+      name: row.name,
+      slug: row.slug,
+      shortDescription: row.shortDescription,
+      isNew: row.createdAt.getTime() >= newSince,
+      hasGuide: listing.uniquePageIds.has(row.id),
+    });
   }
 
   return [...groups.values()]
@@ -2216,16 +2278,15 @@ function stableHash(value: string) {
 }
 
 /**
- * Translators offered as "same text, new twist" after a result. Only proven
- * pages (the sitemap keep-list: already indexed or already earning clicks) are
- * promoted, and the window rotates by the current slug so different pages
+ * Translators offered as "same text, new twist" after a result. Only listed
+ * translators (see lib/seo/translator-listing.ts) are promoted, and the window rotates by the current slug so different pages
  * surface different styles instead of everyone seeing the same six.
  */
 export async function getNextStyleOptions(currentSlug: string, limit = 6): Promise<NextStyleOption[]> {
   const now = Date.now();
   if (!nextStylePool || nextStylePool.expiresAt <= now) {
     const rows = await prisma.translator.findMany({
-      where: { isActive: true, archivedAt: null, slug: { in: Array.from(SITEMAP_KEEP_SLUGS) } },
+      where: { isActive: true, archivedAt: null, ...(await listedTranslatorWhere()) },
       select: { slug: true, name: true },
       orderBy: { slug: "asc" },
     });

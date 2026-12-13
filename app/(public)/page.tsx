@@ -17,9 +17,10 @@ import { AdSlot } from "@/components/shared/ad-slot";
 import { DISCOVERY_DEFAULT_PAGE_SIZE } from "@/lib/constants";
 import { getRenderableAdPlacements } from "@/lib/data/ads";
 import {
+  filterListedSlugs,
   getDiscoveryResult,
-  getFeaturedPublicTranslators,
-  getNewestPublicTranslatorsPage,
+  getHomepageFeaturedTranslators,
+  getListedCatalogPage,
   getPublicCategories,
 } from "@/lib/data/translators";
 import { getAppBaseUrl } from "@/lib/env";
@@ -149,7 +150,8 @@ export default async function HomePage({ searchParams }: PageProps) {
   const page = Math.max(1, Number(params.page || 1) || 1);
   const pageSize = settings.discoveryPageSize || DISCOVERY_DEFAULT_PAGE_SIZE;
 
-  // The unfiltered homepage renders the newest catalog, not discovery's
+  // The unfiltered homepage renders the listed catalog (full guides first, then
+  // the most used), not discovery's
   // separately sorted translator results. Load only cached categories here
   // instead of performing a redundant count + full translator query.
   const discoveryTask = useNewestCatalog
@@ -184,8 +186,8 @@ export default async function HomePage({ searchParams }: PageProps) {
       discoveryTask,
       useNewestCatalog
         ? withPublicDataFallback(
-            "newest translators",
-            getNewestPublicTranslatorsPage({ page, pageSize }),
+            "translator catalog",
+            getListedCatalogPage({ page, pageSize }),
             {
               translators: [],
               total: 0,
@@ -197,7 +199,7 @@ export default async function HomePage({ searchParams }: PageProps) {
         : Promise.resolve(null),
       withPublicDataFallback(
         "featured translators",
-        getFeaturedPublicTranslators(6),
+        getHomepageFeaturedTranslators(6),
         [],
       ),
       withPublicDataFallback(
@@ -217,7 +219,7 @@ export default async function HomePage({ searchParams }: PageProps) {
         [],
       ),
       showSeoSections
-        ? withPublicDataFallback("popular translators", getPublicTranslatorRefs(HOME_POPULAR_SLUGS), [])
+        ? withPublicDataFallback("popular translators", filterListedSlugs(HOME_POPULAR_SLUGS).then(getPublicTranslatorRefs), [])
         : Promise.resolve([]),
       showSeoSections
         ? withPublicDataFallback("blog teasers", getBlogIndex(), [])
@@ -310,7 +312,7 @@ export default async function HomePage({ searchParams }: PageProps) {
             <div>
               <p className="section-kicker">Pick a voice</p>
               <h2 className="font-display text-ink mt-1 text-3xl font-bold tracking-tight sm:text-4xl">
-                All translators
+                {useNewestCatalog ? "Most used translators" : "Matching translators"}
               </h2>
             </div>
             <p className="text-muted-ink text-sm">

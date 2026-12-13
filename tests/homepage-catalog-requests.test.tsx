@@ -11,9 +11,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/data/translators", () => ({
   getDiscoveryResult: mocks.discovery,
-  getNewestPublicTranslatorsPage: mocks.newest,
+  getListedCatalogPage: mocks.newest,
   getPublicCategories: mocks.categories,
-  getFeaturedPublicTranslators: mocks.featured,
+  getHomepageFeaturedTranslators: mocks.featured,
+  filterListedSlugs: async (slugs: string[]) => slugs,
 }));
 
 vi.mock("@/lib/data/ads", () => ({

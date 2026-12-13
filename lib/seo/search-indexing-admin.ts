@@ -14,6 +14,7 @@ import {
   type SearchIndexingRecord,
   type SearchIndexingStatus,
 } from "@/lib/seo/search-indexing";
+import { getTranslatorListing, type ListingOverride, type ListingReason } from "@/lib/seo/translator-listing";
 import { parseTranslatorPage } from "@/lib/translator-page";
 
 /** Per-translator indexing went live on this day; translators created since are "new". */
@@ -40,6 +41,11 @@ export interface SearchIndexingAdminRow {
   gscImpressions: number;
   gscClicks: number;
   uses90: number;
+  /** Linked from navigation (homepage, /translators, search, related links). */
+  listed: boolean;
+  listingReason: ListingReason | null;
+  listingOverride: ListingOverride | null;
+  uses30: number;
   isNew: boolean;
   reviewedAt: string | null;
   decidedAt: string | null;
@@ -58,6 +64,7 @@ export interface SearchIndexingAdminData {
     undecided: number;
     newUndecided: number;
     policyLocked: number;
+    listed: number;
   };
   weeklyIndexed: number;
   weeklyCap: number;
@@ -145,7 +152,7 @@ async function loadSearchConsolePages(since: Date) {
 
 export async function getSearchIndexingAdminData(now = new Date()): Promise<SearchIndexingAdminData> {
   const since = new Date(now.getTime() - 90 * DAY_MS);
-  const [translators, decisions, usage, gsc] = await Promise.all([
+  const [translators, decisions, usage, gsc, listing] = await Promise.all([
     loadTranslators(),
     getSearchIndexingMap(prisma, { fresh: true }),
     loadUsage(since).catch((error) => {
@@ -155,6 +162,10 @@ export async function getSearchIndexingAdminData(now = new Date()): Promise<Sear
     loadSearchConsolePages(since).catch((error) => {
       console.error("[seo-indexing] Search Console rows unavailable", error);
       return { bySlug: new Map<string, { clicks: number; impressions: number }>(), since: null };
+    }),
+    getTranslatorListing({ fresh: true }).catch((error) => {
+      console.error("[seo-indexing] listing unavailable", error);
+      return null;
     }),
   ]);
   const launch = Date.parse(`${SEARCH_INDEXING_LAUNCH}T00:00:00.000Z`);
@@ -179,6 +190,10 @@ export async function getSearchIndexingAdminData(now = new Date()): Promise<Sear
       gscImpressions: search?.impressions ?? 0,
       gscClicks: search?.clicks ?? 0,
       uses90: usage.get(translator.id) ?? 0,
+      listed: listing?.details.get(translator.id)?.listed ?? false,
+      listingReason: listing?.details.get(translator.id)?.reason ?? null,
+      listingOverride: listing?.details.get(translator.id)?.override ?? null,
+      uses30: listing?.details.get(translator.id)?.recentUses ?? 0,
       isNew: !record.reviewedAt && translator.createdAt.getTime() >= launch,
       reviewedAt: record.reviewedAt,
       decidedAt: record.decidedAt,
@@ -198,6 +213,7 @@ export async function getSearchIndexingAdminData(now = new Date()): Promise<Sear
       undecided: rows.filter((row) => !row.reviewedAt && row.status === "NOINDEX").length,
       newUndecided: rows.filter((row) => row.isNew).length,
       policyLocked: rows.filter((row) => row.policyLocked).length,
+      listed: rows.filter((row) => row.listed).length,
     },
     weeklyIndexed: countIndexedThisWeek(decisions, now),
     weeklyCap: WEEKLY_INDEX_CAP,
