@@ -31,9 +31,14 @@ describe("redirect target", () => {
       .toBe("gen-z-slang-translator");
   });
 
-  it("falls back to the most used translator in the same category", () => {
-    expect(pickRedirectTarget({ id: "x", slug: "victorian-butler-translator", name: "Victorian Butler", categorySlugs: ["historical"] }, kept))
-      .toBe("shakespearean-english-translator");
+  it("never redirects to an unrelated translator just because the category matches", () => {
+    expect(pickRedirectTarget({ id: "x", slug: "victorian-butler-translator", name: "Victorian Butler", categorySlugs: ["historical"] }, kept)).toBeNull();
+    expect(pickRedirectTarget({ id: "x", slug: "zomi-translator", name: "Zomi", categorySlugs: ["casual"] }, kept)).toBeNull();
+  });
+
+  it("ignores generic words such as english, slang or speaking", () => {
+    expect(pickRedirectTarget({ id: "x", slug: "emoji-to-english-translator", name: "Emoji to English", categorySlugs: ["historical"] }, kept)).toBeNull();
+    expect(pickRedirectTarget({ id: "x", slug: "gen-a-slang-translator", name: "Gen A Slang", categorySlugs: ["casual"] }, kept)).toBe("gen-z-slang-translator");
   });
 
   it("returns null when nothing is related", () => {
