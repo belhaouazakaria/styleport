@@ -28,9 +28,19 @@ export function growthQuotaUtcStart(kind: GrowthContentQuotaKind, now: Date) {
 
 type QuotaReadClient = Pick<Prisma.TransactionClient, "growthSettings" | "growthContentVersion" | "growthIdeaVersion">;
 
+/** Translators created for a Pin that crossed the winner threshold. They are
+ * exempt from the daily cap (AI budget and quality gates still apply) and do
+ * not use up the slot of the ordinary daily translator. */
+export type GrowthQuotaOptions = { winner?: boolean };
+const WINNER_VERSION = { decision: { is: { evidence: { path: ["winnerSwap"], equals: true } } } } satisfies Prisma.GrowthContentVersionWhereInput;
+export function isWinnerDecisionEvidence(evidence: unknown) {
+  return Boolean(evidence && typeof evidence === "object" && !Array.isArray(evidence)
+    && (evidence as Record<string, unknown>).winnerSwap === true);
+}
+
 /** Shared quota calculation. Only the caller's transaction lock makes it authoritative. */
 async function checkQuota(
-  db: QuotaReadClient, kind: GrowthContentQuotaKind, now: Date,
+  db: QuotaReadClient, kind: GrowthContentQuotaKind, now: Date, options: GrowthQuotaOptions = {},
 ) {
   const settings = await db.growthSettings.findUnique({
     where: { id: GROWTH_SETTINGS_ID },
@@ -40,6 +50,7 @@ async function checkQuota(
     },
   });
   if (!settings?.enabled) throw new GrowthContentQuotaError("GROWTH_DISABLED");
+  if (options.winner && kind === "TRANSLATOR_CREATE") return;
   const cap = kind === "TRANSLATOR_CREATE" ? settings.translatorCreatesPerDayCap
     : kind === "TRANSLATOR_IMPROVE" ? settings.translatorUpdatesPerDayCap
     : settings.ideaCreatesPerWeekCap;
@@ -49,13 +60,15 @@ async function checkQuota(
     ? await db.growthIdeaVersion.count({
         where: { action: GrowthIdeaVersionAction.CREATE, createdAt: { gte: from } },
       })
-    : await db.growthContentVersion.count({
+    : (await db.growthContentVersion.count({
         where: {
           action: kind === "TRANSLATOR_CREATE"
             ? GrowthContentVersionAction.CREATE : GrowthContentVersionAction.IMPROVE,
           createdAt: { gte: from },
         },
-      });
+      })) - (kind === "TRANSLATOR_CREATE" ? await db.growthContentVersion.count({
+        where: { action: GrowthContentVersionAction.CREATE, createdAt: { gte: from }, ...WINNER_VERSION },
+      }) : 0);
   if (used >= cap) throw new GrowthContentQuotaError(kind + "_LIMIT");
 }
 
@@ -69,8 +82,9 @@ export async function preflightGrowthContentQuota(
   kind: GrowthContentQuotaKind,
   now = new Date(),
   db: QuotaReadClient = prisma,
+  options: GrowthQuotaOptions = {},
 ) {
-  return checkQuota(db, kind, now);
+  return checkQuota(db, kind, now, options);
 }
 
 /**
@@ -82,6 +96,7 @@ export async function assertGrowthContentQuotaUnderLock(
   tx: QuotaReadClient,
   kind: GrowthContentQuotaKind,
   now = new Date(),
+  options: GrowthQuotaOptions = {},
 ) {
-  return checkQuota(tx, kind, now);
+  return checkQuota(tx, kind, now, options);
 }

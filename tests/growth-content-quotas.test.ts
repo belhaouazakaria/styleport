@@ -30,8 +30,22 @@ describe("Transactional Growth content quotas (under caller's settings row lock)
     expect(db.growthContentVersion.count).toHaveBeenCalledWith({
       where: { action: GrowthContentVersionAction.CREATE, createdAt: { gte: new Date("2026-10-25T00:00:00Z") } },
     });
-    db.growthContentVersion.count.mockResolvedValue(1);
+    db.growthContentVersion.count.mockImplementation(async (args: { where: { decision?: unknown } }) => (args.where.decision ? 0 : 1));
     await expect(assertGrowthContentQuotaUnderLock(db as never, "TRANSLATOR_CREATE", date)).rejects.toThrow("TRANSLATOR_CREATE_LIMIT");
+  });
+  it("lets a winner translator through a full (or zero) daily cap but still needs Growth enabled", async () => {
+    db.growthContentVersion.count.mockResolvedValue(5);
+    await expect(assertGrowthContentQuotaUnderLock(db as never, "TRANSLATOR_CREATE", date, { winner: true })).resolves.toBeUndefined();
+    db.growthSettings.findUnique.mockResolvedValue({ ...settings, translatorCreatesPerDayCap: 0 });
+    await expect(assertGrowthContentQuotaUnderLock(db as never, "TRANSLATOR_CREATE", date, { winner: true })).resolves.toBeUndefined();
+    await expect(assertGrowthContentQuotaUnderLock(db as never, "TRANSLATOR_CREATE", date)).rejects.toThrow("TRANSLATOR_CREATE_LIMIT");
+    db.growthSettings.findUnique.mockResolvedValue({ ...settings, enabled: false });
+    await expect(assertGrowthContentQuotaUnderLock(db as never, "TRANSLATOR_CREATE", date, { winner: true })).rejects.toThrow("GROWTH_DISABLED");
+  });
+  it("winner translators do not use up the ordinary daily slot", async () => {
+    // one translator exists today, and it is a winner one: the ordinary slot is still free
+    db.growthContentVersion.count.mockResolvedValue(1);
+    await expect(assertGrowthContentQuotaUnderLock(db as never, "TRANSLATOR_CREATE", date)).resolves.toBeUndefined();
   });
   it("enforces three improvements/day separately from creations", async () => {
     db.growthContentVersion.count.mockResolvedValue(2);
@@ -50,7 +64,7 @@ describe("Transactional Growth content quotas (under caller's settings row lock)
     });
   });
   it("preflights a full quota without reserving AI spend, with the same UTC accounting", async () => {
-    db.growthContentVersion.count.mockResolvedValue(1);
+    db.growthContentVersion.count.mockImplementation(async (args: { where: { decision?: unknown } }) => (args.where.decision ? 0 : 1));
     await expect(preflightGrowthContentQuota("TRANSLATOR_CREATE", date, db as never))
       .rejects.toThrow("TRANSLATOR_CREATE_LIMIT");
     expect(db.growthContentVersion.count).toHaveBeenCalledWith({
