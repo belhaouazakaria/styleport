@@ -5,6 +5,10 @@ import { Footer } from "@/components/sections/footer";
 import { Navbar } from "@/components/sections/navbar";
 import { getAppSettings } from "@/lib/settings";
 
+// Rendered per request so the navbar uses the logo from admin settings
+// (a build-time render has no database and falls back to the default logo).
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Cookie Policy",
   description:
