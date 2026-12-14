@@ -148,17 +148,26 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
       let translator: TranslatorRow | null = match;
       if (!translator) {
         const conversion = await ensureConversion(c, key, evidence);
+        let decisionStatus: string | null = null;
         if (conversion?.translatorId) {
           translator = await prisma.translator.findUnique({
             where: { id: conversion.translatorId }, select: { id: true, name: true, slug: true, isActive: true } });
         } else if (conversion?.decisionId) {
           const decision = await prisma.growthDecision.findUnique({ where: { id: conversion.decisionId }, select: { translatorId: true, status: true } });
+          decisionStatus = decision?.status ?? null;
           if (decision?.translatorId) translator = await prisma.translator.findUnique({
             where: { id: decision.translatorId }, select: { id: true, name: true, slug: true, isActive: true } });
         }
         await ledgerUpdate(ledger.id, { conversionId: conversion?.id ?? null,
             status: translator ? "TRANSLATOR_READY" : "CONVERSION_PREPARED",
             lastErrorCode: conversion ? null : "NO_TRACKED_CONCEPT" });
+        if (!translator && decisionStatus === "FAILED_TERMINAL" && !ledger.failureNotifiedAt) {
+          // Never fail silently: the owner learns the same morning that this winner needs attention.
+          const sent = await deps.notify(
+            `SayTwist winner Pin needs attention: "${(c.title || key).slice(0, 80)}" (${c.accountName ?? "account"}) reached ` +
+            `${c.impressions} impressions, but the translator could not be created automatically (quality check failed).`).catch(() => false);
+          if (sent) await ledgerUpdate(ledger.id, { failureNotifiedAt: now.toISOString(), lastErrorCode: "TRANSLATOR_CREATION_FAILED" });
+        }
         if (!translator) {
           result.items.push({ ...base, outcome: "PREPARED_WAITING_FOR_TRANSLATOR",
             detail: conversion ? "translator creation handed to the budgeted executor" : "no tracked source concept" });

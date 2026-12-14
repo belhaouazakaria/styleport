@@ -13,3 +13,15 @@ describe("em dash cleanup before quality validation", () => {
     expect(src).toContain("EM_DASH");
   });
 });
+
+import { isWinnerDecisionEvidence } from "@/lib/growth/economics/content-quotas";
+
+describe("winner translators skip the daily cap", () => {
+  it("recognises winner decision evidence only when explicitly marked", () => {
+    expect(isWinnerDecisionEvidence({ winnerSwap: true })).toBe(true);
+    expect(isWinnerDecisionEvidence({ winnerSwap: "true" })).toBe(false);
+    expect(isWinnerDecisionEvidence({})).toBe(false);
+    expect(isWinnerDecisionEvidence(null)).toBe(false);
+    expect(isWinnerDecisionEvidence([{ winnerSwap: true }])).toBe(false);
+  });
+});

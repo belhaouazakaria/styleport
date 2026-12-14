@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { isWinnerDecisionEvidence } from "@/lib/growth/economics/content-quotas";
 import os from "node:os";
 import {
   GrowthActivityActorKind, GrowthDecisionStatus, GrowthJobStatus,
@@ -381,10 +382,13 @@ export async function runAutonomousPreparation(day: string) {
       prisma.growthSettings.findUnique({ where: { id: "global" },
         select: { translatorCreatesPerDayCap: true, ideaCreatesPerWeekCap: true,
           aiDailyBudgetCents: true, aiMonthlyBudgetCents: true } }),
-      prisma.growthContentVersion.count({ where: {
-        action: "CREATE", createdAt: { gte: at,
-          lt: new Date(at.getTime() + 86_400_000) },
-      } }),
+      Promise.all([
+        prisma.growthContentVersion.count({ where: {
+          action: "CREATE", createdAt: { gte: at, lt: new Date(at.getTime() + 86_400_000) } } }),
+        prisma.growthContentVersion.count({ where: {
+          action: "CREATE", createdAt: { gte: at, lt: new Date(at.getTime() + 86_400_000) },
+          decision: { is: { evidence: { path: ["winnerSwap"], equals: true } } } } }),
+      ]).then(([all, winners]) => all - winners),
       prisma.growthIdeaVersion.count({ where: {
         action: "CREATE",
         createdAt: { gte: new Date(at.getTime() -
@@ -403,11 +407,27 @@ export async function runAutonomousPreparation(day: string) {
   const performance = qualifiedTranslators.length === 0 ? "UNKNOWN" :
     qualifiedTranslators.some(r => r.score >= 90 && r.confidence >= 90) ?
       "STRONG" : qualifiedTranslators.every(r => r.score < 80) ? "WEAK" : "NORMAL";
+  // Winner Pins (>= impression threshold on an anythingtranslate link) are created
+  // right away, outside the daily cap. AI budget and quality gates still apply.
+  const winnerConversionIds = new Set<string>();
+  {
+    const pending = await prisma.growthViralConversion.findMany({
+      where: { status: "PROPOSED", decisionId: { not: null } }, orderBy: { createdAt: "asc" }, take: 50,
+    });
+    for (const conversion of pending) {
+      const decision = await prisma.growthDecision.findUnique({ where: { id: conversion.decisionId! } });
+      if (!decision || !isWinnerDecisionEvidence(decision.evidence)) continue;
+      winnerConversionIds.add(conversion.id);
+      if (decision.status !== "PROPOSED") continue;
+      await runScopedContentJob({ type: GrowthJobType.TRANSLATOR_AUTOPILOT_EXECUTE,
+        key: "viral-native-execute:" + conversion.id, payload: { decisionId: decision.id } });
+    }
+  }
   let qualifiedViralCount = 0;
   if (process.env.GROWTH_V2_INTELLIGENCE_ENABLED === "true") {
     const { prepareViralWinnerConversions } = await import("@/lib/growth/viral/conversion");
     await prepareViralWinnerConversions(new Date());
-    qualifiedViralCount = await prisma.growthViralConversion.count({ where: { status: "PROPOSED", decisionId: { not: null } } });
+    qualifiedViralCount = await prisma.growthViralConversion.count({ where: { status: "PROPOSED", decisionId: { not: null }, id: { notIn: [...winnerConversionIds] } } });
   }
   const plannedTranslator = decideDailyChannelCadence(policy.translatorCreates, {
     eligibleOpportunities: qualifiedTranslators.length + qualifiedViralCount, performance: qualifiedViralCount ? "STRONG" : performance,
@@ -426,7 +446,7 @@ export async function runAutonomousPreparation(day: string) {
     const { prepareViralWinnerConversions } = await import("@/lib/growth/viral/conversion");
     await prepareViralWinnerConversions(new Date());
     const conversions = await prisma.growthViralConversion.findMany({
-      where: { status: "PROPOSED", decisionId: { not: null } },
+      where: { status: "PROPOSED", decisionId: { not: null }, id: { notIn: [...winnerConversionIds] } },
       orderBy: { createdAt: "asc" }, take: plannedTranslator.additionalPlanned,
     });
     for (const conversion of conversions) {

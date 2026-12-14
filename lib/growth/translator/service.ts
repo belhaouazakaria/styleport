@@ -14,7 +14,7 @@ import { recordGrowthActivity } from "@/lib/growth/activity";
 import { GROWTH_SETTINGS_ID } from "@/lib/growth/contracts";
 import { RetryableGrowthJobError } from "@/lib/growth/errors";
 import { GrowthBudgetBlockedError } from "@/lib/growth/economics/reservations";
-import { assertGrowthContentQuotaUnderLock, preflightGrowthContentQuota, GrowthContentQuotaError } from "@/lib/growth/economics/content-quotas";
+import { assertGrowthContentQuotaUnderLock, preflightGrowthContentQuota, GrowthContentQuotaError, isWinnerDecisionEvidence } from "@/lib/growth/economics/content-quotas";
 import { enqueueGrowthJob } from "@/lib/growth/jobs";
 import { resolveCategory } from "@/lib/growth/translator/categories";
 import {
@@ -475,6 +475,7 @@ async function executeTranslatorDecisionAttempt(
   try {
     await preflightGrowthContentQuota(
       prepared.decision.type === GrowthDecisionType.CREATE_TRANSLATOR ? "TRANSLATOR_CREATE" : "TRANSLATOR_IMPROVE",
+      new Date(), prisma, { winner: isWinnerDecisionEvidence(prepared.decision.evidence) },
     );
   } catch (error) {
     if (!(error instanceof GrowthContentQuotaError)) throw error;
@@ -630,7 +631,7 @@ async function executeTranslatorDecisionAttempt(
     if (decision.type === GrowthDecisionType.CREATE_TRANSLATOR) {
       const existingMutation = await tx.growthContentVersion.findUnique({ where: { mutationKey: actionKey(decisionId, decision.type) } });
       if (existingMutation) return { decision, version: existingMutation, translatorId: existingMutation.translatorId, reused: true };
-      await assertGrowthContentQuotaUnderLock(tx, "TRANSLATOR_CREATE");
+      await assertGrowthContentQuotaUnderLock(tx, "TRANSLATOR_CREATE", new Date(), { winner: isWinnerDecisionEvidence(decision.evidence) });
       await tx.$queryRaw`SELECT 1::int AS "locked" FROM (SELECT pg_advisory_xact_lock(hashtext('growth-translator-create-v1'))) AS "acquired"`;
       const currentCandidates = await tx.translator.findMany({
         select: { id: true, name: true, slug: true, promptInstructions: true, sourceLabel: true, targetLabel: true, archivedAt: true, categories: { select: { category: { select: { slug: true } } } } },
