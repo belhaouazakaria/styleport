@@ -203,7 +203,7 @@ export function HomeSeoSections({
                           aria-hidden="true"
                         />
                       </span>
-                      <span className="text-muted-ink mt-1 line-clamp-2 block text-sm leading-6">
+                      <span className="text-muted-ink mt-1 line-clamp-2 text-sm leading-6">
                         {item.shortDescription}
                       </span>
                     </span>
