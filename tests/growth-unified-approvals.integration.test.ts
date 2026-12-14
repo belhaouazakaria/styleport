@@ -9,7 +9,7 @@ import { enqueueCreativeGeneration, enqueueCreativeRegeneration, generateCreativ
 import { UPRIGHT_REFERENCE_SHA256 } from "@/lib/growth/creative/genz-font";
 import { readReviewChoices, replaceReviewPlan } from "@/lib/growth/approvals/choices";
 import { discordReviewCard } from "@/lib/growth/discord/outbox";
-import { PINTEREST_GLOBAL_MAINTENANCE_CEILING, reservePinterestGlobalAttempt } from "@/lib/growth/pinterest/global-budget";
+import { PINTEREST_GLOBAL_DAILY_CEILING, PINTEREST_GLOBAL_MAINTENANCE_CEILING, reservePinterestGlobalAttempt } from "@/lib/growth/pinterest/global-budget";
 import { executeDailyObservation } from "@/workers/growth-daily-observe";
 import { readDailyRotation } from "@/lib/growth/portfolio/daily-rotation-store";
 import { readV2FollowupEvidence } from "@/scripts/growth-v2-followup-evidence";
@@ -406,7 +406,7 @@ suite("Unified owner consent with PostgreSQL 18", () => {
       await reservePinterestGlobalAttempt(prisma, "PIN_WRITE");
     for (let i = 0; i < 6; i++) await reservePinterestGlobalAttempt(prisma, "PIN_WRITE");
     await expect(reservePinterestGlobalAttempt(prisma, "PIN_WRITE")).rejects.toMatchObject({ code: "GLOBAL_QUOTA_EXHAUSTED" });
-    expect(await prisma.growthActivity.count({ where })).toBe(800);
+    expect(await prisma.growthActivity.count({ where })).toBe(PINTEREST_GLOBAL_DAILY_CEILING);
     expect(
       await prisma.growthActivity.count({
         where: {

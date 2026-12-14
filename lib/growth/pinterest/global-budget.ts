@@ -11,11 +11,14 @@ import { prisma } from "@/lib/prisma";
  * Admission is committed before any request. Every attempt, including a
  * network timeout, consumes its full allowance. No refunds or hidden retries.
  */
-export const PINTEREST_GLOBAL_HOURLY_CEILING = 60;
-export const PINTEREST_GLOBAL_DAILY_CEILING = 800;
-// Below Pinterest's 1,000/day trial limit; real response headers remain authoritative.
+// The app has Standard access: Pinterest limits per user per app per minute (the
+// tightest category is 60/minute, universal 100/second) with no daily cap. These
+// ceilings average 10/minute, far below that, and real response headers remain
+// authoritative (the app pauses everything when they run low).
+export const PINTEREST_GLOBAL_HOURLY_CEILING = 600;
+export const PINTEREST_GLOBAL_DAILY_CEILING = 6000;
 // Reserve twenty attempts for approved writes and six for daily account refresh.
-export const PINTEREST_GLOBAL_MAINTENANCE_CEILING = 774;
+export const PINTEREST_GLOBAL_MAINTENANCE_CEILING = 5974;
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 const ENTITY_TYPE = "GrowthPinterestProviderBudget";
