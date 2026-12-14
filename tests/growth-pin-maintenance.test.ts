@@ -154,11 +154,11 @@ describe("crash-safe, queue-free maintenance tick", () => {
     await expect(runBoundedPinMaintenance(now)).resolves.toMatchObject({
       status: "ALREADY_ATTEMPTED", providerGetsMax: 0,
     });
-    m.activityCount.mockResolvedValueOnce(0).mockResolvedValueOnce(45).mockResolvedValueOnce(0);
+    m.activityCount.mockResolvedValueOnce(0).mockResolvedValueOnce(450).mockResolvedValueOnce(0);
     await expect(runBoundedPinMaintenance(now)).resolves.toMatchObject({
       status: "SKIPPED_BUDGET", providerGetsMax: 0,
     });
-    m.activityCount.mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(700);
+    m.activityCount.mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(5000);
     await expect(runBoundedPinMaintenance(now)).resolves.toMatchObject({
       status: "SKIPPED_BUDGET", providerGetsMax: 0,
     });
