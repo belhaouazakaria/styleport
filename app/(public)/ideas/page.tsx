@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { redirect } from "next/navigation";
 
 import { Footer } from "@/components/sections/footer";
 import { Navbar } from "@/components/sections/navbar";
@@ -39,6 +40,9 @@ export default async function IdeasPage({ searchParams }: Props) {
   const page = Math.max(1, Number(params.page || 1) || 1);
   const [settings, categories, result] = await Promise.all([getAppSettings(), getPublicIdeaCategories(), getPublicIdeasPage({ category, page })]);
   const pageHref = (target: number) => `/ideas?${new URLSearchParams({ ...(category ? { category } : {}), ...(target > 1 ? { page: String(target) } : {}) }).toString()}`.replace(/\?$/, "");
+  // Nothing published yet: send visitors to the blog instead of an empty page.
+  // Temporary (307) so the hub can come back once ideas are published.
+  if (!category && page === 1 && result.total === 0) redirect("/blog");
   const activeCategory = categories.find((item) => item.slug === category);
 
   return <div className="min-h-screen bg-page"><Navbar logoUrl={settings.logoUrl} logoDesktopHeight={settings.logoDesktopHeight} logoMobileHeight={settings.logoMobileHeight} /><main>
