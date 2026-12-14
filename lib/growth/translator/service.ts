@@ -531,7 +531,7 @@ async function executeTranslatorDecisionAttempt(
     }
     repairAttempted = true;
     try {
-      generated = await provider.generate(prepared.request, { attempt: 1, issue: quality.diagnostics.map((item) => item.code).join(", ") });
+      generated = await provider.generate(prepared.request, { attempt: 1, issue: quality.diagnostics.map((item) => item.code + (item.path ? " at " + item.path : "") + (item.message ? " (" + item.message + ")" : "")).join("; ") });
       attemptMetadata.push(generated.metadata);
       await persistGenerationMetadata(decisionId, attemptMetadata);
       const repairedCategory = resolveCategory(generated.draft.categorySuggestion || suggested, allCategories);
