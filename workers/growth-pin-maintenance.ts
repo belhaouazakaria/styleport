@@ -13,8 +13,8 @@ const HOURS = [10, 12, 14, 16, 18, 20, 22] as const;
 const INVENTORY_AGE_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
-const HOURLY_RESERVE_LIMIT = 45;
-const DAILY_RESERVE_LIMIT = 700;
+const HOURLY_RESERVE_LIMIT = 450;
+const DAILY_RESERVE_LIMIT = 5000;
 export function assertPinMaintenanceRuntime(
   env: Record<string, string | undefined>, deployed: string,
   identity: { username: string; uid: number; cwd: string; node: string },
@@ -153,7 +153,7 @@ export async function runBoundedPinMaintenance(now = new Date()) {
       tx.growthActivity.count({ where: { ...where,
         createdAt: { gte: new Date(now.getTime() - DAY_MS) } } }),
     ]);
-    // Leave ample headroom under the shared global ceilings (60/hour, 800/day)
+    // Leave ample headroom under the shared global ceilings (600/hour, 6000/day)
     // for publisher, daily analytics and the observer; the durable global
     // budget remains authoritative for the request itself.
     if (hourly >= HOURLY_RESERVE_LIMIT || daily >= DAILY_RESERVE_LIMIT) {
