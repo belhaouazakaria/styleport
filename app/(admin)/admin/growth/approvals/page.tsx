@@ -7,7 +7,9 @@ import { listGrowthReviews } from "@/lib/growth/approvals/service";
 import {
   budgetChangeSchema,
   pinReviewSnapshotSchema,
+  translatorActivationSchema,
 } from "@/lib/growth/approvals/contracts";
+import { TranslatorActivationReviewCard } from "@/components/admin/translator-activation-review-card";
 import { AdminTopbar } from "@/components/admin/admin-topbar";
 import {
   GrowthReviewActions,
@@ -96,8 +98,27 @@ export default async function GrowthApprovalsPage({ searchParams }: { searchPara
                   ) : null}
                 </article>
               );
+            const translator = translatorActivationSchema.safeParse(review.snapshot);
+            if (translator.success)
+              return (
+                <TranslatorActivationReviewCard
+                  key={review.id}
+                  review={review}
+                  snapshot={translator.data}
+                  status={
+                    review.status === "PENDING" && review.expiresAt <= new Date()
+                      ? "EXPIRED"
+                      : review.status
+                  }
+                />
+              );
             const parsed = pinReviewSnapshotSchema.safeParse(review.snapshot);
-            if (!parsed.success) return null;
+            if (!parsed.success)
+              return review.status === "PENDING" ? (
+                <article key={review.id} className="rounded-2xl border border-dashed bg-white p-6 text-sm">
+                  A pending review ({review.kind.replaceAll("_", " ")}) can’t be shown here. Ref {review.id}.
+                </article>
+              ) : null;
             const s = parsed.data;
             const status =
               review.status === "PENDING" && review.expiresAt <= new Date()
