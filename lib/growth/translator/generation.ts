@@ -125,6 +125,18 @@ function extractJson(text: string): unknown {
   throw new Error("No JSON object was returned by the generation provider.");
 }
 
+/** The model sometimes ignores "no em dashes". Replace them deterministically
+ * before validation; the quality rule itself is unchanged and still rejects any
+ * em dash that reaches it. */
+export function replaceEmDashes<T>(value: T): T {
+  if (typeof value === "string") return value.replace(/\s*\u2014\s*/g, ", ") as T;
+  if (Array.isArray(value)) return value.map(replaceEmDashes) as T;
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, replaceEmDashes(v)])) as T;
+  }
+  return value;
+}
+
 const outputShape = {
   name: "", slug: "", title: "", subtitle: "", shortDescription: "",
   sourceLabel: "Original text", targetLabel: "Transformed text",
@@ -166,7 +178,7 @@ export class OpenAITranslatorGenerationProvider implements TranslatorGenerationP
     const userPrompt = [
         "Grounded bounded evidence:",
         buildGrowthTranslatorBrief(request),
-        repair ? `Repair attempt 1. The previous output failed validation: ${bounded(repair.issue, 500)}` : "",
+        repair ? `Repair attempt 1. The previous output failed validation: ${bounded(repair.issue, 900)}` : "",
         "Required JSON shape:",
         JSON.stringify(outputShape),
       ].filter(Boolean).join("\n\n");
@@ -213,7 +225,7 @@ export class OpenAITranslatorGenerationProvider implements TranslatorGenerationP
       totalTokens: result.totalTokens,
     };
     try {
-      draft = translatorDraftSchema.parse(extractJson(result.text));
+      draft = translatorDraftSchema.parse(replaceEmDashes(extractJson(result.text)));
     } catch (error) {
       throw new TranslatorGenerationError(error instanceof Error ? error.message : "Generated output was invalid.", metadata);
     }
