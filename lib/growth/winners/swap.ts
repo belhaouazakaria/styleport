@@ -58,6 +58,10 @@ export function matchExistingTranslator(key: string, catalog: TranslatorRow[]): 
   return best?.t ?? null;
 }
 
+function safeDetail(error: unknown) {
+  return (error instanceof Error ? `${error.name}: ${error.message}` : "ERROR").replace(/[^A-Za-z0-9 .,:;_\-/()]/g, " ").replace(/\s+/g, " ").slice(0, 200);
+}
+
 async function ensureConversion(c: WinnerCandidate, key: string, evidence: Prisma.InputJsonObject) {
   // Hand the winner to the existing budgeted, quality-gated translator executor.
   return prisma.$transaction(async tx => {
@@ -215,7 +219,8 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
         await deps.updatePinLink({ accountId: c.accountId, pinterestPinId: c.pinterestPinId, link });
       } catch (error) {
         await ledgerUpdate(ledger.id, {
-          status: "TRANSLATOR_READY", lastErrorCode: (error instanceof Error ? error.name : "SWAP_FAILED").slice(0, 64) });
+          status: "TRANSLATOR_READY", lastErrorCode: (error instanceof Error ? error.name : "SWAP_FAILED").slice(0, 64),
+          lastErrorDetail: safeDetail(error) });
         throw error;
       }
       await prisma.$transaction(async tx => {
@@ -234,7 +239,20 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
       if (sent) await ledgerUpdate(ledger.id, { notifiedAt: now.toISOString() });
       result.items.push({ ...base, outcome: "SWAPPED", translatorSlug: translator.slug });
     } catch (error) {
-      result.items.push({ ...base, outcome: "FAILED", detail: error instanceof Error ? error.message.slice(0, 120) : "ERROR" });
+      const detail = safeDetail(error);
+      result.items.push({ ...base, outcome: "FAILED", detail });
+      if (!dryRun) {
+        // Never fail silently: tell the owner (at most every 6 hours per Pin) why the link was not swapped.
+        try {
+          const row = await ledgerFind(c.pinterestPinId);
+          const last = typeof row?.swapFailureNotifiedAt === "string" ? Date.parse(row.swapFailureNotifiedAt) : 0;
+          if (row && row.translatorSlug && now.getTime() - last > 6 * 3_600_000) {
+            const sent = await deps.notify(
+              `SayTwist winner Pin: translator "${row.translatorSlug}" is live but the Pin link could not be changed: ${detail}`).catch(() => false);
+            if (sent) await ledgerUpdate(row.id, { swapFailureNotifiedAt: now.toISOString(), lastErrorDetail: detail });
+          }
+        } catch { /* notification is best effort */ }
+      }
     }
   }
   return result;

@@ -52,7 +52,7 @@ export async function runWinnerTranslatorCycle(deps: WinnerDeps) {
   }
   // Activate and swap right away when something was created in this run.
   const last = created > 0 ? await runWinnerSwap(deps) : first;
-  return { considered: last.considered, created, skipped, swapped: last.items.filter(i => i.outcome === "SWAPPED").length,
+  return { failures: last.items.filter(i => i.outcome === "FAILED").map(i => i.detail ?? "ERROR"), considered: last.considered, created, skipped, swapped: last.items.filter(i => i.outcome === "SWAPPED").length,
     waiting: last.items.filter(i => i.outcome === "PREPARED_WAITING_FOR_TRANSLATOR" || i.outcome === "WAITING_FOR_ACTIVATION").length };
 }
 
@@ -75,6 +75,7 @@ async function main() {
     console.log("GROWTH_WINNER_TRANSLATOR_CREATED=" + result.created);
     console.log("GROWTH_WINNER_TRANSLATOR_SWAPPED=" + result.swapped);
     console.log("GROWTH_WINNER_TRANSLATOR_WAITING=" + result.waiting);
+    for (const detail of result.failures) console.log("GROWTH_WINNER_TRANSLATOR_FAILED=" + detail.replace(/[^A-Za-z0-9 .,:;_\-/()]/g, " ").slice(0, 200));
     if (result.skipped.length) console.log("GROWTH_WINNER_TRANSLATOR_SKIPPED=" + result.skipped.join(","));
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
