@@ -27,6 +27,18 @@ if (enabled) {
   }
 }
 
+/** Fire `count` reservations in concurrent waves. Each wave still contends on the shared
+ * row lock; waves keep a CI runner from timing out while opening hundreds of transactions at once. */
+const WAVE = 100;
+async function inWaves(count: number, run: (index: number) => Promise<void>) {
+  const results: PromiseSettledResult<void>[] = [];
+  for (let start = 0; start < count; start += WAVE) {
+    const size = Math.min(WAVE, count - start);
+    results.push(...await Promise.allSettled(Array.from({ length: size }, (_, i) => run(start + i))));
+  }
+  return results;
+}
+
 async function clean() {
   if (!enabled) return;
   await prisma.$executeRawUnsafe('TRUNCATE TABLE "GrowthActivity"');
@@ -47,10 +59,8 @@ suite("Phase14F disposable PostgreSQL 18 shared Pinterest admission", () => {
     const clientB = new PrismaClient();
     let results: PromiseSettledResult<void>[];
     try {
-      results = await Promise.allSettled(
-        Array.from({ length: PINTEREST_GLOBAL_HOURLY_CEILING + 8 }, (_, i) =>
-          reservePinterestGlobalAttempt(i % 2 === 0 ? clientA : clientB)),
-      );
+      results = await inWaves(PINTEREST_GLOBAL_HOURLY_CEILING + 8, i =>
+        reservePinterestGlobalAttempt(i % 2 === 0 ? clientA : clientB));
     } finally {
       await Promise.all([clientA.$disconnect(), clientB.$disconnect()]);
     }
@@ -62,8 +72,8 @@ suite("Phase14F disposable PostgreSQL 18 shared Pinterest admission", () => {
   }, 40_000);
 
   it("persists attempts and rejects further reservations on a second invocation", async () => {
-    await Promise.all(Array.from({ length: PINTEREST_GLOBAL_HOURLY_CEILING },
-      () => reservePinterestGlobalAttempt()));
+    const first = await inWaves(PINTEREST_GLOBAL_HOURLY_CEILING, () => reservePinterestGlobalAttempt());
+    expect(first.filter(x => x.status === "rejected")).toHaveLength(0);
     await expect(reservePinterestGlobalAttempt()).rejects.toMatchObject({
       code: "GLOBAL_QUOTA_EXHAUSTED",
     });
