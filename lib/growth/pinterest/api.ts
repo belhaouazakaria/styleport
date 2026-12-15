@@ -49,6 +49,12 @@ export class PinterestPinAnalyticsUnavailableError extends NonRetryableGrowthJob
 /** The Pin was deleted on Pinterest (404, provider code 50). */
 export class PinterestPinGoneError extends PinterestPinAnalyticsUnavailableError {}
 
+/** Pinterest refuses an endpoint the app has not been granted (for example pin_edit).
+ * The account and its token are fine, so this must never change the connection status. */
+export class PinterestRestrictedFeatureError extends NonRetryableGrowthJobError {
+  readonly code = "PINTEREST_RESTRICTED_FEATURE";
+}
+
 export class PinterestAuthorizationError extends NonRetryableGrowthJobError {
   constructor(readonly code: "PINTEREST_INVALID_CREDENTIAL" | "PINTEREST_INSUFFICIENT_SCOPES" | "PINTEREST_AUTHORIZATION_REJECTED", message: string) { super(message); }
 }
@@ -285,6 +291,9 @@ export async function updatePinterestPinLink(params: { accountId: string; pinter
   const raw: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error = pinterestApiError(response, raw);
+    if ((response.status === 401 || response.status === 403) && /restricted feature/i.test(error.providerMessage || "")) {
+      throw new PinterestRestrictedFeatureError(error.message);
+    }
     if (response.status === 401 || response.status === 403) return throwAuthenticatedPinterestError(params.accountId, error);
     if (response.status === 429) throw new PinterestRateLimitError("Pinterest rate limit reached.", error.retryAfterMs, rateLimitMetadata(response.headers));
     throw error;
