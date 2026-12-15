@@ -24,6 +24,8 @@ export type WinnerDeps = {
   readPinLink?: (p: { accountId: string; pinterestPinId: string }) => Promise<string | null>;
   /** Owner notification (Telegram/admin). Must not throw secrets. */
   notify: (message: string) => Promise<boolean>;
+  /** When true the Pin link is edited through Pinterest. Default false: only tell the owner what to change. */
+  autoEditLink?: boolean;
   now?: Date;
 };
 
@@ -126,9 +128,9 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
         result.items.push({ ...base, outcome: "ALREADY_DONE", translatorSlug: prior.translatorSlug }); continue;
       }
       if (prior?.status === "NEEDS_MANUAL_LINK") {
-        // Pinterest has not granted pin_edit: retry at most once a day (2 requests), never spam.
+        // Notify-only mode never retries; with auto edit, retry at most once a day (2 requests), never spam.
         const checked = typeof prior.manualCheckedAt === "string" ? Date.parse(prior.manualCheckedAt) : 0;
-        if (now.getTime() - checked < 24 * 3_600_000) {
+        if (!deps.autoEditLink || now.getTime() - checked < 24 * 3_600_000) {
           result.items.push({ ...base, outcome: "NEEDS_MANUAL_LINK", translatorSlug: prior.translatorSlug }); continue;
         }
       }
@@ -197,6 +199,26 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
       }
 
       const link = translatorPinUrl(translator.slug);
+      if (!deps.autoEditLink) {
+        // No Pinterest call at all: the owner changes the Pin link by hand.
+        const sent = await deps.notify(
+          `SayTwist winner Pin ready to swap\n` +
+          `Account: ${c.accountName ?? "unknown"}\n` +
+          `Pin: "${(c.title || key).slice(0, 80)}" (${c.impressions} impressions)\n` +
+          `Pin link: https://www.pinterest.com/pin/${c.pinterestPinId}/\n` +
+          `New translator link to paste: ${link}`).catch(() => false);
+        if (sent) {
+          await ledgerUpdate(ledger.id, { translatorId: translator.id, translatorSlug: translator.slug,
+            status: "NEEDS_MANUAL_LINK", lastErrorCode: null, newDestinationUrl: link,
+            manualCheckedAt: now.toISOString(), notifiedAt: now.toISOString() });
+          result.items.push({ ...base, outcome: "NEEDS_MANUAL_LINK", translatorSlug: translator.slug, detail: link });
+        } else {
+          await ledgerUpdate(ledger.id, { translatorId: translator.id, translatorSlug: translator.slug,
+            status: "TRANSLATOR_READY", lastErrorCode: "NOTIFY_FAILED" });
+          result.items.push({ ...base, outcome: "WAITING_FOR_ACTIVATION", translatorSlug: translator.slug, detail: "NOTIFY_FAILED_WILL_RETRY" });
+        }
+        continue;
+      }
       if (requests + 2 > maxRequests) {
         result.items.push({ ...base, outcome: "WAITING_FOR_ACTIVATION", translatorSlug: translator.slug, detail: "DEFERRED_PINTEREST_BUDGET" });
         continue;
