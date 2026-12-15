@@ -53,7 +53,7 @@ const cand = (over = {}) => ({
 const deps = () => ({
   updatePinLink: vi.fn(async () => ({})), notify: vi.fn(async () => true),
   readPinLink: vi.fn(async () => "https://anythingtranslate.com/x"),
-  activateTranslator: vi.fn(async () => true),
+  activateTranslator: vi.fn(async () => true), autoEditLink: true,
 });
 
 beforeEach(() => { m.state.ledger.clear(); m.state.conversions.clear(); m.state.decisions = 0; vi.clearAllMocks(); });
@@ -145,6 +145,29 @@ describe("runWinnerSwap", () => {
     expect(again.items[0].outcome).toBe("NEEDS_MANUAL_LINK");
     expect(d.updatePinLink).toHaveBeenCalledTimes(1); // no second Pinterest edit
     expect(d.notify).toHaveBeenCalledTimes(1); // no repeat notice
+  });
+  it("notify-only (default): never calls Pinterest, sends account, Pin link and new translator link once", async () => {
+    m.candidates.mockResolvedValue([cand()]); m.translators.mockResolvedValue(active);
+    const d = { ...deps(), autoEditLink: false };
+    const first = await runWinnerSwap(d);
+    expect(first.items[0].outcome).toBe("NEEDS_MANUAL_LINK");
+    expect(d.updatePinLink).not.toHaveBeenCalled();
+    expect(d.readPinLink).not.toHaveBeenCalled();
+    const msg = String(d.notify.mock.calls[0][0]);
+    expect(msg).toContain("saytwist");
+    expect(msg).toContain("https://www.pinterest.com/pin/111/");
+    expect(msg).toContain("https://translator.whattypeof.com/translators/dramatic-spoiled-rich-girl-translator");
+    await runWinnerSwap(d);
+    expect(d.notify).toHaveBeenCalledTimes(1);
+  });
+  it("notify-only keeps the Pin retryable when Discord is unreachable", async () => {
+    m.candidates.mockResolvedValue([cand()]); m.translators.mockResolvedValue(active);
+    const d = { ...deps(), autoEditLink: false }; d.notify.mockResolvedValueOnce(false);
+    const first = await runWinnerSwap(d);
+    expect(first.items[0].outcome).not.toBe("NEEDS_MANUAL_LINK");
+    const second = await runWinnerSwap(d);
+    expect(second.items[0].outcome).toBe("NEEDS_MANUAL_LINK");
+    expect(d.notify).toHaveBeenCalledTimes(2);
   });
 });
 
