@@ -4,6 +4,7 @@ import { GrowthJobType } from "@prisma/client";
 import { isWinnerDecisionEvidence } from "@/lib/growth/economics/content-quotas";
 import { activateWinnerTranslator } from "@/lib/growth/winners/activate";
 import { queueWinnerSwapDiscordNotice } from "@/lib/growth/winners/notify";
+import { checkOverduePins } from "@/lib/growth/winners/overdue";
 import { runWinnerSwap, type WinnerDeps } from "@/lib/growth/winners/swap";
 import { getPinterestPinLink, updatePinterestPinLink } from "@/lib/growth/pinterest/api";
 import { runScopedContentJob } from "@/workers/growth-autonomous-content";
@@ -52,6 +53,8 @@ export async function runWinnerTranslatorCycle(deps: WinnerDeps) {
   }
   // Activate and swap right away when something was created in this run.
   const last = created > 0 ? await runWinnerSwap(deps) : first;
+  // Never fail silently: Discord alert when an approved Pin is overdue.
+  await checkOverduePins(deps.notify).catch(() => undefined);
   return { failures: last.items.filter(i => i.outcome === "FAILED").map(i => i.detail ?? "ERROR"), considered: last.considered, created, skipped, swapped: last.items.filter(i => i.outcome === "SWAPPED").length,
     waiting: last.items.filter(i => i.outcome === "PREPARED_WAITING_FOR_TRANSLATOR" || i.outcome === "WAITING_FOR_ACTIVATION").length };
 }
