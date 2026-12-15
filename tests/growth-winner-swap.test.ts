@@ -132,6 +132,20 @@ describe("runWinnerSwap", () => {
     expect((await runWinnerSwap(d)).items[0].outcome).toBe("FAILED");
     expect((await runWinnerSwap(d)).items[0].outcome).toBe("SWAPPED");
   });
+  it("when Pinterest has not granted pin_edit: notifies once with the link to paste, and does not retry for a day", async () => {
+    m.candidates.mockResolvedValue([cand()]); m.translators.mockResolvedValue(active);
+    const d = deps();
+    const restricted = Object.assign(new Error("restricted feature: pin_edit"), { code: "PINTEREST_RESTRICTED_FEATURE" });
+    d.updatePinLink.mockRejectedValue(restricted);
+    const first = await runWinnerSwap(d);
+    expect(first.items[0].outcome).toBe("NEEDS_MANUAL_LINK");
+    expect(d.notify).toHaveBeenCalledTimes(1);
+    expect(String(d.notify.mock.calls[0][0])).toContain("https://translator.whattypeof.com/translators/");
+    const again = await runWinnerSwap(d);
+    expect(again.items[0].outcome).toBe("NEEDS_MANUAL_LINK");
+    expect(d.updatePinLink).toHaveBeenCalledTimes(1); // no second Pinterest edit
+    expect(d.notify).toHaveBeenCalledTimes(1); // no repeat notice
+  });
 });
 
 describe("pinterest request budget", () => {

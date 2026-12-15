@@ -13,7 +13,7 @@ import {
 export type WinnerOutcome =
   | "DRY_RUN_WOULD_PREPARE" | "DRY_RUN_WOULD_SWAP" | "ALREADY_DONE"
   | "SKIPPED_ALREADY_SWAPPED" | "PREPARED_WAITING_FOR_TRANSLATOR"
-  | "WAITING_FOR_ACTIVATION" | "SWAPPED" | "FAILED";
+  | "WAITING_FOR_ACTIVATION" | "SWAPPED" | "NEEDS_MANUAL_LINK" | "FAILED";
 
 export type WinnerDeps = {
   /** Activate a qualified draft translator; returns true when it is live. */
@@ -125,6 +125,13 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
       if (prior?.status === "LINK_SWAPPED" || prior?.status === "SKIPPED_ALREADY_SWAPPED") {
         result.items.push({ ...base, outcome: "ALREADY_DONE", translatorSlug: prior.translatorSlug }); continue;
       }
+      if (prior?.status === "NEEDS_MANUAL_LINK") {
+        // Pinterest has not granted pin_edit: retry at most once a day (2 requests), never spam.
+        const checked = typeof prior.manualCheckedAt === "string" ? Date.parse(prior.manualCheckedAt) : 0;
+        if (now.getTime() - checked < 24 * 3_600_000) {
+          result.items.push({ ...base, outcome: "NEEDS_MANUAL_LINK", translatorSlug: prior.translatorSlug }); continue;
+        }
+      }
       if (!isAnythingTranslateUrl(c.destinationUrl) || isOwnTranslatorUrl(c.destinationUrl)) {
         result.items.push({ ...base, outcome: "SKIPPED_ALREADY_SWAPPED" }); continue;
       }
@@ -215,13 +222,31 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
         { status: "SWAPPING", translatorId: translator.id, translatorSlug: translator.slug, newDestinationUrl: link },
         ["LINK_SWAPPED", "SWAPPING"]);
       if (!claimed) { result.items.push({ ...base, outcome: "ALREADY_DONE" }); continue; }
+      let manualLink = false;
       try {
         await deps.updatePinLink({ accountId: c.accountId, pinterestPinId: c.pinterestPinId, link });
       } catch (error) {
+        if (error instanceof Error && (error as { code?: unknown }).code === "PINTEREST_RESTRICTED_FEATURE") {
+          // The app lacks Pinterest's pin_edit permission: not an error to retry hourly.
+          manualLink = true;
+          await ledgerUpdate(ledger.id, { status: "NEEDS_MANUAL_LINK", lastErrorCode: "PIN_EDIT_NOT_GRANTED",
+            newDestinationUrl: link, manualCheckedAt: now.toISOString() });
+          if (prior?.status !== "NEEDS_MANUAL_LINK") {
+            const sent = await deps.notify(
+              `SayTwist winner Pin: "${(c.title || key).slice(0, 80)}" (${c.accountName ?? "account"}) reached ${c.impressions} impressions ` +
+              `and its translator is live. Pinterest has not given our app permission to edit Pin links (pin_edit), ` +
+              `so please change this Pin's link yourself to: ${link}`).catch(() => false);
+            if (sent) await ledgerUpdate(ledger.id, { notifiedAt: now.toISOString() });
+          }
+        } else {
         await ledgerUpdate(ledger.id, {
           status: "TRANSLATOR_READY", lastErrorCode: (error instanceof Error ? error.name : "SWAP_FAILED").slice(0, 64),
           lastErrorDetail: safeDetail(error) });
         throw error;
+        }
+      }
+      if (manualLink) {
+        result.items.push({ ...base, outcome: "NEEDS_MANUAL_LINK", translatorSlug: translator.slug, detail: link }); continue;
       }
       await prisma.$transaction(async tx => {
         await tx.growthPinterestPin.update({ where: { id: c.pinRowId }, data: { destinationUrl: link } });
