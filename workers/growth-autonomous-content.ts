@@ -110,7 +110,7 @@ export function selectResearchTranslatorSignal(signals: unknown[], skipKeywords:
  * No retry on uncertainty. Content quotas, AI project isolation, uniqueness
  * and quality checks remain in the original application handlers.
  */
-async function runScopedContentJob(input: {
+export async function runScopedContentJob(input: {
   type: GrowthJobType; key: string; payload?: Record<string, string>;
   existingJobId?: string;
 }) {
