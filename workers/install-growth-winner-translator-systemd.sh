@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-# Installs and starts the standalone winner translator timer (every 10 minutes).
+# Installs and starts the standalone winner translator timer (every hour).
 # Never enables Growth; the worker takes its own short scoped lease per job.
 fail() { echo "GROWTH_WINNER_INSTALL=BLOCKED" >&2; exit 1; }
 [[ "$(id -u)" == 0 && "$#" == 0 ]] || fail
@@ -41,11 +41,11 @@ UMask=0077
 EOS
 cat > "$STAGE/$TIMER" <<EOT
 [Unit]
-Description=SayTwist winner Pin translator check every 10 minutes
+Description=SayTwist winner Pin translator check every hour
 
 [Timer]
 OnActiveSec=1min
-OnUnitInactiveSec=10min
+OnUnitInactiveSec=1h
 AccuracySec=1s
 RandomizedDelaySec=0
 Unit=$SERVICE

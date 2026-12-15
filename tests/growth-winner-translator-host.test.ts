@@ -7,10 +7,10 @@ const installer = readFileSync("workers/install-growth-winner-translator-systemd
 const worker = readFileSync("workers/growth-winner-translator.ts", "utf8");
 
 describe("standalone winner translator service", () => {
-  it("has valid scripts and runs every 10 minutes under the app user", () => {
+  it("has valid scripts and runs every hour under the app user", () => {
     execFileSync("bash", ["-n", "workers/install-growth-winner-translator-systemd.sh"]);
     execFileSync("node", ["--check", "workers/growth-winner-translator-launch.cjs"]);
-    expect(installer).toContain("OnUnitInactiveSec=10min");
+    expect(installer).toContain("OnUnitInactiveSec=1h");
     expect(installer).toContain("User=saytwist");
     expect(installer).toContain("EnvironmentFile=$AI_ENV");
   });
