@@ -125,6 +125,19 @@ describe("Phase14L pending, freshly approved queue isolation", () => {
     expect(PUBLISHER_FRESH_CANDIDATE_AFTER.toISOString())
       .toBe("2026-11-06T20:53:59.000Z");
   });
+  it("ignores pending owner-reconnect account/board syncs but blocks running or malformed ones", async () => {
+    const sync = (type: GrowthJobType, over = {}) => job({ type, payload: { accountId: "cmwgfd44v000ya54wraf6ai89" },
+      idempotencyKey: (type === GrowthJobType.PINTEREST_ACCOUNT_SYNC ? "pinterest:account-sync:" : "pinterest:board-sync:") + "cmwgfd44v000ya54wraf6ai89:29956112", ...over });
+    const ok = fakeDb([sync(GrowthJobType.PINTEREST_ACCOUNT_SYNC), sync(GrowthJobType.PINTEREST_BOARD_SYNC)], []);
+    expect(await countBlockingGrowthJobs(ok.db)).toBe(0);
+    for (const bad of [
+      sync(GrowthJobType.PINTEREST_ACCOUNT_SYNC, { status: GrowthJobStatus.RUNNING }),
+      sync(GrowthJobType.PINTEREST_ACCOUNT_SYNC, { payload: {} }),
+      sync(GrowthJobType.PINTEREST_BOARD_SYNC, { idempotencyKey: "other" }),
+    ]) {
+      expect(await countBlockingGrowthJobs(fakeDb([bad], []).db)).toBe(1);
+    }
+  });
   it("blocks any unrelated pending creative, active publisher or retryable job", async () => {
     for (const unsafe of [
       job({ type: GrowthJobType.CREATIVE_LAB_GENERATE }),
