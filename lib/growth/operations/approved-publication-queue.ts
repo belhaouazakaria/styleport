@@ -156,6 +156,19 @@ export async function countBlockingGrowthJobs(
       typeof payload.startDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(payload.startDate) &&
       typeof payload.endDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(payload.endDate)) safeReadJobs.add(job.id);
   }
+  // Pending account/board syncs queued by an owner reconnect are dormant until an
+  // exact-ID, operator-approved runner executes them. Left open they used to halt
+  // every publisher, so a reconnect silently stopped Pins from posting.
+  for (const job of jobs) {
+    const payload = job.payload as { accountId?: unknown } | null;
+    if ((job.type === GrowthJobType.PINTEREST_ACCOUNT_SYNC || job.type === GrowthJobType.PINTEREST_BOARD_SYNC) &&
+      job.status === GrowthJobStatus.PENDING && job.attemptCount === 0 &&
+      payload && typeof payload.accountId === "string" && /^[a-z0-9]{10,40}$/.test(payload.accountId) &&
+      job.idempotencyKey.startsWith(
+        (job.type === GrowthJobType.PINTEREST_ACCOUNT_SYNC ? "pinterest:account-sync:" : "pinterest:board-sync:") + payload.accountId + ":")) {
+      safeReadJobs.add(job.id);
+    }
+  }
   let blockers = 0;
   for (const job of jobs) {
     if (safeReadJobs.has(job.id)) continue;
