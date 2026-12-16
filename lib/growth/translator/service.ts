@@ -425,6 +425,12 @@ async function persistGenerationMetadata(decisionId: string, attempts: Translato
   });
 }
 
+/** Winner-derived decisions carry the source Translator's exact name; it must survive generation unchanged. */
+export function exactWinnerName(evidence: unknown) {
+  const value = (evidence as { exactName?: unknown } | null)?.exactName;
+  return typeof value === "string" && value.trim().length >= 3 && value.trim().length <= 120 ? value.trim() : null;
+}
+
 function mergeOperationalFields(input: TranslatorUpsertInput, current: TranslatorSnapshot | null, categoryId: string) {
   return {
     ...input,
@@ -522,6 +528,8 @@ async function executeTranslatorDecisionAttempt(
 
   let input = draftToTranslatorInput({ draft: generated.draft, categoryIds: [category.category.id], primaryCategoryId: category.category.id });
   input = mergeOperationalFields(input, prepared.current?.snapshot || null, category.category.id);
+  const winnerName = prepared.decision.type === GrowthDecisionType.CREATE_TRANSLATOR ? exactWinnerName(prepared.decision.evidence) : null;
+  if (winnerName) input = { ...input, name: winnerName };
   const activeCategoryIds = new Set(allCategories.filter((item) => item.isActive && !item.archivedAt).map((item) => item.id));
   let quality = validateTranslatorQuality(input, { activeCategoryIds, previous: prepared.current ? snapshotToTranslatorInput(prepared.current.snapshot) : null });
   if (!quality.valid) {
@@ -539,6 +547,7 @@ async function executeTranslatorDecisionAttempt(
       if (repairedCategory.status !== "RESOLVED") throw new Error(`Category resolution failed: ${repairedCategory.status}`);
       category = repairedCategory;
       input = mergeOperationalFields(draftToTranslatorInput({ draft: generated.draft, categoryIds: [repairedCategory.category.id], primaryCategoryId: repairedCategory.category.id }), prepared.current?.snapshot || null, repairedCategory.category.id);
+      if (winnerName) input = { ...input, name: winnerName };
       quality = validateTranslatorQuality(input, { activeCategoryIds, previous: prepared.current ? snapshotToTranslatorInput(prepared.current.snapshot) : null });
     } catch (error) {
       if (error instanceof GrowthBudgetBlockedError) throw error;

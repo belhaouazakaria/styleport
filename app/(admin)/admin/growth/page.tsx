@@ -5,6 +5,8 @@ import { requireAdminRoute } from "@/lib/auth";
 import { getGrowthFoundationOverview } from "@/lib/growth/admin";
 import { getGrowthPublishingOverview } from "@/lib/growth/overview";
 import { GrowthOverviewPanels } from "@/components/admin/growth-overview-panels";
+import { GrowthWinnerFanoutPanel } from "@/components/admin/growth-winner-fanout-panel";
+import { getWinnerFanoutOverview } from "@/lib/growth/winners/fanout";
 export const dynamic = "force-dynamic";
 const date = (value: Date | null | undefined) =>
   value
@@ -17,9 +19,10 @@ const date = (value: Date | null | undefined) =>
     : "Not yet";
 export default async function AdminGrowthPage() {
   await requireAdminRoute();
-  const [overview, publishing] = await Promise.all([
+  const [overview, publishing, winnerFanout] = await Promise.all([
     getGrowthFoundationOverview(),
     getGrowthPublishingOverview(),
+    getWinnerFanoutOverview().catch(() => []),
   ]);
   const pending = publishing.pendingReviews;
   const analyticsLabel =
@@ -78,6 +81,7 @@ export default async function AdminGrowthPage() {
           />
         </section>
         <GrowthOverviewPanels data={publishing} />
+        <GrowthWinnerFanoutPanel rows={winnerFanout} />
         <details className="border-border rounded-2xl border bg-white p-5">
           <summary className="cursor-pointer text-sm font-semibold">
             Recent system activity

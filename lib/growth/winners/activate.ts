@@ -8,10 +8,10 @@ import { readTranslatorSnapshot, snapshotToTranslatorInput } from "@/lib/growth/
 import { prisma } from "@/lib/prisma";
 import { strictPublicTranslatorSeo } from "@/workers/growth-auto-translator-publish";
 
-/** Publish ONE Growth-created draft translator for a detected winner, after the
+/** Publish ONE inactive translator matched to a detected winner, after the
  * same strict SEO, quality and duplicate checks as the daily auto-publisher.
- * Returns true only when the translator is live. Never touches a translator
- * that was edited by a person after creation (checksum/version guard). */
+ * Returns true only when the translator is live. A Growth-created draft that
+ * a person edited after creation is left alone (checksum/version guard). */
 export async function activateWinnerTranslator(translatorId: string, reason = "WINNER_SOURCE_PIN"): Promise<boolean> {
   const outcome = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "Translator" WHERE "id" = ${translatorId} FOR UPDATE`;
@@ -24,7 +24,9 @@ export async function activateWinnerTranslator(translatorId: string, reason = "W
     });
     const latest = await tx.growthContentVersion.findFirst({
       where: { translatorId }, select: { checksum: true }, orderBy: { version: "desc" } });
-    if (!origin || latest?.checksum !== fresh.checksum) return "NO" as const;
+    // Growth-created drafts must be unedited since creation. A matched translator that
+    // was created by hand (no Growth origin) is still activated, after every check below.
+    if (origin && latest?.checksum !== fresh.checksum) return "NO" as const;
     const cats = await tx.category.findMany({
       where: { id: { in: fresh.snapshot.categories.map(x => x.id) }, isActive: true, archivedAt: null },
       select: { id: true } });
