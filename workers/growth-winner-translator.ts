@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import os from "node:os";
 import { GrowthJobType } from "@prisma/client";
+import { fanoutDeps, retryOpenFanouts } from "@/workers/growth-winner-fanout";
+import { runWinnerFanout, type FanoutDeps } from "@/lib/growth/winners/fanout";
 import { isWinnerDecisionEvidence } from "@/lib/growth/economics/content-quotas";
 import { activateWinnerTranslator } from "@/lib/growth/winners/activate";
 import { queueWinnerSwapDiscordNotice } from "@/lib/growth/winners/notify";
@@ -34,7 +36,8 @@ export async function pendingWinnerDecisions(limit = 20) {
   return out;
 }
 
-export async function runWinnerTranslatorCycle(deps: WinnerDeps) {
+export async function runWinnerTranslatorCycle(deps: WinnerDeps, fanout?: FanoutDeps) {
+  if (fanout) deps = { ...deps, onTranslatorLive: async t => { await runWinnerFanout(t, fanout); } };
   const first = await runWinnerSwap(deps);
   let created = 0;
   const skipped: string[] = [];
@@ -53,6 +56,7 @@ export async function runWinnerTranslatorCycle(deps: WinnerDeps) {
   }
   // Activate and swap right away when something was created in this run.
   const last = created > 0 ? await runWinnerSwap(deps) : first;
+  if (fanout) await retryOpenFanouts(fanout).catch(() => undefined);
   // Never fail silently: Discord alert when an approved Pin is overdue.
   await checkOverduePins(deps.notify).catch(() => undefined);
   return { failures: last.items.filter(i => i.outcome === "FAILED").map(i => i.detail ?? "ERROR"), considered: last.considered, created, skipped, swapped: last.items.filter(i => i.outcome === "SWAPPED").length,
@@ -69,10 +73,10 @@ async function main() {
       if (process.env[flag] === "true") throw Error("CONFLICTING_AUTOMATION");
     }
     if (process.env.GROWTH_ROLLOUT_MODE !== "OFF") throw Error("ROLLOUT_NOT_OFF");
+    const notify = async (message: string) => { try { await queueWinnerSwapDiscordNotice(message); return true; } catch { return false; } };
     const result = await runWinnerTranslatorCycle({
-      activateTranslator: activateWinnerTranslator, updatePinLink: updatePinterestPinLink, readPinLink: getPinterestPinLink,
-      notify: async (message: string) => { try { await queueWinnerSwapDiscordNotice(message); return true; } catch { return false; } },
-    });
+      activateTranslator: activateWinnerTranslator, updatePinLink: updatePinterestPinLink, readPinLink: getPinterestPinLink, notify,
+    }, fanoutDeps(notify));
     console.log("GROWTH_WINNER_TRANSLATOR=PASSED");
     console.log("GROWTH_WINNER_TRANSLATOR_CONSIDERED=" + result.considered);
     console.log("GROWTH_WINNER_TRANSLATOR_CREATED=" + result.created);

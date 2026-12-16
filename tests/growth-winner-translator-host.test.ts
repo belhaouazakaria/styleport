@@ -24,7 +24,8 @@ describe("standalone winner translator service", () => {
     expect(launcher).toContain("key === normalKey");
     expect(launcher).toContain("GLOBAL_ROLLOUT_NOT_OFF");
     expect(launcher).toContain("CONFLICTING_AUTOMATION");
-    expect(launcher).toContain('GROWTH_AI_IMAGE_ENABLED: "false"');
+    // Images stay off unless the root-owned unit explicitly enables per-account winner Pin drafting.
+    expect(launcher).toContain('GROWTH_AI_IMAGE_ENABLED: process.env.GROWTH_WINNER_FANOUT_IMAGES === "true" ? "true" : "false"');
     expect(launcher).not.toContain("OPENAI_API_KEY: normalKey");
     expect(worker).toContain("ROLLOUT_NOT_OFF");
     expect(worker).toContain("runScopedContentJob");

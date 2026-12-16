@@ -192,6 +192,8 @@ export async function prepareViralWinnerConversions(now = new Date()) {
                   /\s+translator$/i,
                   "",
                 ),
+                exactName: qualified.test.concept.title.trim(),
+                intendedNeed: `Recreate the winning Translator idea "${qualified.test.concept.title.trim()}". The Translator name MUST be exactly "${qualified.test.concept.title.trim()}" with no changes, additions or rewording. Keep the same core idea, but write original content and do not copy source prompts, descriptions or assets.`,
                 sourceReasonCodes: [
                   "ORIGINAL_CONTENT_REQUIRED",
                   "DO_NOT_COPY_SOURCE_PROMPTS",

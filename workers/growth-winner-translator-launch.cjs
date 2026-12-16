@@ -62,7 +62,9 @@ function run() {
         APP_BASE_URL: "https://saytwist.com",
         OPENAI_MODEL: "gpt-4.1-mini",
         GROWTH_OPENAI_API_KEY: key, GROWTH_OPENAI_PROJECT_ID: project,
-        GROWTH_AI_IMAGE_ENABLED: "false",
+        // Off unless the root-owned unit explicitly turns on per-account winner Pin drafting.
+        GROWTH_WINNER_FANOUT_IMAGES: process.env.GROWTH_WINNER_FANOUT_IMAGES === "true" ? "true" : "false",
+        GROWTH_AI_IMAGE_ENABLED: process.env.GROWTH_WINNER_FANOUT_IMAGES === "true" ? "true" : "false",
         GROWTH_WINNER_TRANSLATOR_ENABLED: "true",
         GROWTH_WINNER_TRANSLATOR_ENTRYPOINT: "true",
         GROWTH_AUTONOMOUS_CONTENT_ENTRYPOINT: "false",

@@ -26,6 +26,8 @@ export type WinnerDeps = {
   notify: (message: string) => Promise<boolean>;
   /** When true the Pin link is edited through Pinterest. Default false: only tell the owner what to change. */
   autoEditLink?: boolean;
+  /** Called once when a winner's translator is live and its Pin hand-off (notice or swap) just happened. Must not throw. */
+  onTranslatorLive?: (translator: { id: string; slug: string; name: string }) => Promise<void>;
   now?: Date;
 };
 
@@ -84,6 +86,11 @@ async function ensureConversion(c: WinnerCandidate, key: string, evidence: Prism
           ...evidence, opportunityType: "EXPLORE_RISING_TOPIC", score: 90, confidence: 95,
           evidenceQuality: "KNOWN",
           clusterName: (c.conceptTitle || key).replace(/\s+translator$/i, ""),
+          // The winner's translator must be recreated under the identical name.
+          ...(c.conceptTitle?.trim() ? {
+            exactName: c.conceptTitle.trim(),
+            intendedNeed: `Recreate the winning Translator idea "${c.conceptTitle.trim()}". The Translator name MUST be exactly "${c.conceptTitle.trim()}" with no changes, additions or rewording. Keep the same core idea, but write original content and do not copy source prompts, descriptions or assets.`,
+          } : {}),
           sourceReasonCodes: ["ORIGINAL_CONTENT_REQUIRED", "DO_NOT_COPY_SOURCE_PROMPTS"],
           targetChecksum: null,
           representativePins: [{ title: c.conceptTitle || key,
@@ -212,6 +219,7 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
             status: "NEEDS_MANUAL_LINK", lastErrorCode: null, newDestinationUrl: link,
             manualCheckedAt: now.toISOString(), notifiedAt: now.toISOString() });
           result.items.push({ ...base, outcome: "NEEDS_MANUAL_LINK", translatorSlug: translator.slug, detail: link });
+          await deps.onTranslatorLive?.({ id: translator.id, slug: translator.slug, name: translator.name }).catch(() => undefined);
         } else {
           await ledgerUpdate(ledger.id, { translatorId: translator.id, translatorSlug: translator.slug,
             status: "TRANSLATOR_READY", lastErrorCode: "NOTIFY_FAILED" });
@@ -285,6 +293,7 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
         `${c.impressions} impressions. Translator ready and the Pin link now points to ${link}`).catch(() => false);
       if (sent) await ledgerUpdate(ledger.id, { notifiedAt: now.toISOString() });
       result.items.push({ ...base, outcome: "SWAPPED", translatorSlug: translator.slug });
+      await deps.onTranslatorLive?.({ id: translator.id, slug: translator.slug, name: translator.name }).catch(() => undefined);
     } catch (error) {
       const detail = safeDetail(error);
       result.items.push({ ...base, outcome: "FAILED", detail });

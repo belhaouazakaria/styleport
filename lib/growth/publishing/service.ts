@@ -29,6 +29,7 @@ import { approvePinSchema, PIN_APPROVAL_POLICY_VERSION, PUBLICATION_TIMING_VERSI
 import { buildPublicCreativeAssetUrl, pinApprovalSnapshotChecksum, pinterestPublicationUrlsMatch, rebuildApprovedPinDestinationUrl } from "@/lib/growth/publishing/snapshot";
 import { domainForPinPath, pinDestinationUrl, type PinDestinationDomain } from "@/lib/growth/publishing/destinations";
 import { planPublicationTiming } from "@/lib/growth/publishing/timing";
+import { readBookedWinnerSlot } from "@/lib/growth/winners/fanout";
 import { choosePinApprovalBoard } from "@/lib/growth/publishing/board-plan";
 
 function bounded(value: string | null | undefined, max: number) { return value?.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) || null; }
@@ -117,7 +118,7 @@ export async function approvePinCandidate(raw: unknown, adminUserId: string, now
 export async function recommendPinApprovalPlan(candidateId: string, now = new Date()) {
   const candidate = await prisma.growthPinCandidate.findFirst({
     where: { id: candidateId, status: GrowthPinCandidateStatus.READY },
-    select: { id: true, accountId: true, boardId: true, destinationKind: true, title: true,
+    select: { id: true, accountId: true, boardId: true, destinationKind: true, title: true, translatorId: true,
       topic: true, description: true, destinationPath: true },
   });
   if (!candidate) throw Error("PIN_PLAN_NOT_READY");
@@ -145,7 +146,9 @@ export async function recommendPinApprovalPlan(candidateId: string, now = new Da
   const chosen = choosePinApprovalBoard({ boards, originalBoardId: candidate.boardId,
     destinationKind: candidate.destinationKind, candidateText: candidate.title + " " + candidate.topic + " " + candidate.description });
   if (!chosen) throw Error("PIN_PLAN_BOARD_AMBIGUOUS");
-  const timing = await recommendPublicationTiming(accountId, candidateId, now);
+  // A winner Pin keeps the place that was booked for it; otherwise the normal planner decides.
+  const booked = candidate.translatorId ? await readBookedWinnerSlot(candidate.translatorId, accountId, now) : null;
+  const timing = booked ? { scheduledAt: booked } : await recommendPublicationTiming(accountId, candidateId, now);
   if (timing.scheduledAt <= now) throw Error("PIN_PLAN_TIME_INVALID");
   return { candidateId, accountId, boardId: chosen.id, boardName: chosen.name,
     scheduledAt: timing.scheduledAt, destinationPath: candidate.destinationPath };

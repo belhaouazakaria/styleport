@@ -23,7 +23,7 @@ const m = vi.hoisted(() => {
       findUnique: vi.fn(async ({ where }: { where: { conceptId: string } }) => state.conversions.get(where.conceptId) ?? null),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { const row = { id: "conv1", ...data }; state.conversions.set(String(data.conceptId), row); return row; }),
     },
-    growthDecision: { create: vi.fn(async () => { state.decisions++; return { id: "dec1" }; }) },
+    growthDecision: { create: vi.fn(async (_args?: unknown) => { state.decisions++; return { id: "dec1" }; }) },
     growthActivity: { create: vi.fn(async () => ({})) },
   };
   const prisma = {
@@ -34,7 +34,7 @@ const m = vi.hoisted(() => {
     growthActivity: { create: vi.fn(async () => ({})) },
     appSetting,
   };
-  return { state, candidates, translators, prisma };
+  return { state, candidates, translators, prisma, txDecisionCreate: tx.growthDecision.create };
 });
 vi.mock("@/lib/prisma", () => ({ prisma: m.prisma }));
 vi.mock("@/lib/growth/winners/detect", async (orig) => ({ ...(await orig<typeof import("@/lib/growth/winners/detect")>()), findWinnerCandidates: m.candidates }));
@@ -109,6 +109,13 @@ describe("runWinnerSwap", () => {
     expect(r.items.map(i => i.outcome)).toEqual(["PREPARED_WAITING_FOR_TRANSLATOR", "PREPARED_WAITING_FOR_TRANSLATOR"]);
     expect(m.state.decisions).toBe(1); // same concept on two accounts -> one translator decision
     expect(d.updatePinLink).not.toHaveBeenCalled();
+  });
+  it("hands the executor the winner's exact name so the new translator is not renamed", async () => {
+    m.candidates.mockResolvedValue([cand()]); m.translators.mockResolvedValue([]);
+    await runWinnerSwap(deps());
+    const call = (vi.mocked(m.txDecisionCreate).mock.calls[0]?.[0] ?? {}) as { data?: { evidence?: { exactName?: string; intendedNeed?: string } } };
+    expect(call.data?.evidence?.exactName).toBe("Dramatic Spoiled Rich Girl Translator");
+    expect(call.data?.evidence?.intendedNeed).toContain('exactly "Dramatic Spoiled Rich Girl Translator"');
   });
   it("activates a qualified draft before swapping, and waits when activation is refused", async () => {
     m.candidates.mockResolvedValue([cand()]); m.translators.mockResolvedValue([{ ...active[0], isActive: false }]);
