@@ -134,6 +134,7 @@ function buildUserPrompt(brief: string) {
     "- Choose the best category suggestion from: Fancy, Funny, Professional, Historical, Roleplay, Casual, Social, Marketing.",
     "- Slug must be lowercase-kebab-case.",
     "- Prompts should be safe, concise, and production-ready.",
+    "- Never list catchphrases as a checklist in systemPrompt or promptInstructions. Name at most 3 optional flavor phrases and state that each is used at most once or twice per output, never as a default opener. Describe the voice by rhythm, attitude and word choice, and include two short input and output examples that do not start with the same phrase.",
     "- Make shortDescription a richer SEO-friendly paragraph (about 140-240 characters).",
     "- shortDescription should naturally mention the translator style/name plus text translation or rewriting value and one realistic use case when relevant.",
     "- Use keywords naturally: AI translator, AI text converter, text rewriting, text translation.",

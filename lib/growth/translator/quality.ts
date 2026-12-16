@@ -81,6 +81,11 @@ export function validateTranslatorQuality(
   if (!/(transform|rewrite|convert|translate)/.test(prompt)) diagnostics.push({ code: "PURPOSE_UNCLEAR", path: "promptSystem", message: "Prompt must state a clear transformation purpose." });
   if (!/(preserve|retain|keep).{0,40}(meaning|fact|intent)/.test(prompt)) diagnostics.push({ code: "MEANING_PRESERVATION_MISSING", path: "promptInstructions", message: "Prompt must preserve meaning, facts, or intent." });
   if (/(invent|fabricate|hallucinate).{0,30}(fact|claim|detail)/.test(prompt) && !/(do not|never|without)/.test(prompt)) diagnostics.push({ code: "HALLUCINATION_INSTRUCTION", path: "promptInstructions", message: "Prompt may not instruct factual invention." });
+  const rawPrompt = `${input.promptSystem} ${input.promptInstructions}`;
+  const quotedPhrases = rawPrompt.match(/['"“‘][^'"”’\n]{2,30}['"”’]/g) || [];
+  if (quotedPhrases.length >= 4 && !/(at most|no more than|sparingly|once or twice|rarely|occasionally|not every)/.test(prompt)) {
+    diagnostics.push({ code: "CATCHPHRASE_CHECKLIST", path: "promptSystem", message: "Prompt lists several catchphrases without a usage cap; they would repeat in every output. Name at most 3, state that each is used at most once or twice, and describe the voice instead." });
+  }
   if (slugify(input.name).replace(/-translator$/, "") === "ai" || slugify(input.name) === "translator") diagnostics.push({ code: "GENERIC_CLONE", path: "name", message: "Translator concept must be distinct." });
   for (const item of strings(input)) {
     if (item.value.includes("—")) diagnostics.push({ code: "EM_DASH", path: item.path, message: "Generated user-facing content cannot contain an em dash." });
