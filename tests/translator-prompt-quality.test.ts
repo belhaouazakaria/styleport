@@ -33,6 +33,7 @@ describe("runtime style quality rules", () => {
       translator: { promptSystem: "Be a pirate.", promptInstructions: "Rewrite.", modes: [], showModeSelector: false } as never, userText: "hi",
     });
     for (const rule of STYLE_QUALITY_RULES) expect(systemPrompt).toContain(rule);
+    expect(systemPrompt).toContain("Never return the input unchanged");
     expect(systemPrompt).toContain("Be a pirate.");
   });
 });

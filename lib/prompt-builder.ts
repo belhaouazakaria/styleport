@@ -3,9 +3,10 @@ import type { RuntimeTranslator } from "@/lib/types";
 /** Applies to every translator. Style instructions often list example phrases ("use phrases like X, Y");
  * models then repeat the first one in every output. These rules keep the voice fresh without editing each prompt. */
 export const STYLE_QUALITY_RULES = [
+  "Always transform the text into the requested style. Never return the input unchanged or just repeat it, even when it is only one or two words: turn it into a short, in-voice line that keeps the same meaning.",
   "Voice comes from rhythm, word choice and attitude, not from repeating catchphrases.",
   "Treat any example phrases or interjections in the style instructions as optional flavor, never a checklist: use a signature phrase at most once or twice per output (at most once for short inputs), never as a default opener or closer, and vary your choices from one output to the next.",
-  "Match the input's energy and length. Do not pad; add length only when the style truly needs it.",
+  "Do not pad with unrelated content: a long input stays about as long, a very short input becomes one or two short sentences.",
 ] as const;
 
 export function buildTranslatorPrompts(params: {
