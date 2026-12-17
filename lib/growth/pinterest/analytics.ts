@@ -392,6 +392,8 @@ export async function syncPinterestAccountAnalytics(params: {
   }
 }
 
+const MAINTENANCE_PIN_PACE_MS = 1_500;
+
 export async function syncPinterestPinAnalytics(params: {
   accountId: string; startDate: string; endDate: string; runStartedAt: string;
   batch: number; relevancePrepared?: boolean; fetchImpl?: typeof fetch;
@@ -428,15 +430,23 @@ export async function syncPinterestPinAnalytics(params: {
       take: params.maintenanceBounded ? Math.max(1, Math.min(params.maxPins ?? 1, 200)) : PINTEREST_PIN_REQUESTS_PER_JOB,
       select: { id: true, pinterestPinId: true },
     });
+    const maintenancePaceMs = params.maintenanceBounded && (params.maxPins ?? 1) > 1 ? MAINTENANCE_PIN_PACE_MS : 0;
+    let skipped = 0;
     let processed = 0;
     let lastRateLimit: PinterestRateLimitMetadata = { limit: null, remaining: null, reset: null };
     for (const pin of pins) {
       if (params.deadlineAt && Date.now() > params.deadlineAt) break;
+      // Pinterest allows 60 analytics reads a minute per user and the shared
+      // transport opens a 60-minute global cooldown (which also blocks the
+      // publisher) once fewer than 6 remain. Batched maintenance therefore
+      // paces itself at ~40 reads a minute.
+      if (maintenancePaceMs > 0 && processed + skipped > 0) await new Promise(r => setTimeout(r, maintenancePaceMs));
       let response: Awaited<ReturnType<typeof getPinterestPinAnalytics>>;
       try { response = await getPinterestPinAnalytics({ ...params, pinterestPinId: pin.pinterestPinId }); }
       catch (error) {
         if (!(error instanceof PinterestPinAnalyticsUnavailableError)) throw error;
         await recordUnavailablePinterestAnalytics(params.accountId, pin.id, { gone: error instanceof PinterestPinGoneError });
+        skipped += 1;
         continue;
       }
       lastRateLimit = response.rateLimit;
