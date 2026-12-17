@@ -55,7 +55,7 @@ describe("12th Pin maintenance timer opt-in safety contract", () => {
   });
   it("keeps existing generic queue-continuation behavior unchanged, suppresses only bounded mode", () => {
     expect(analytics).toContain("params.maintenanceBounded ? 1 : PINTEREST_INVENTORY_REQUESTS_PER_JOB");
-    expect(analytics).toContain("params.maintenanceBounded ? 1 : PINTEREST_PIN_REQUESTS_PER_JOB");
+    expect(analytics).toContain("params.maintenanceBounded ? Math.max(1, Math.min(params.maxPins ?? 1, 200)) : PINTEREST_PIN_REQUESTS_PER_JOB");
     expect((analytics.match(/if \(!params\.maintenanceBounded\) await enqueueGrowthJob\(/g) || []).length).toBe(3);
   });
   it("alerts at most once per day on an isolated state directory", () => {

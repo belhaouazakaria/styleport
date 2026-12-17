@@ -396,6 +396,13 @@ export async function syncPinterestPinAnalytics(params: {
   accountId: string; startDate: string; endDate: string; runStartedAt: string;
   batch: number; relevancePrepared?: boolean; fetchImpl?: typeof fetch;
   maintenanceBounded?: boolean;
+  /** Bounded maintenance only: how many Pins to read in this call (default 1). */
+  maxPins?: number;
+  /** Bounded maintenance only: refresh every Pin not synced since this ISO time,
+   * including accounts whose initial backfill is still incomplete. */
+  dueBefore?: string;
+  /** Bounded maintenance only: epoch ms after which no further Pin is read. */
+  deadlineAt?: number;
 }) {
   const cutoff = new Date(params.runStartedAt);
   try {
@@ -405,7 +412,9 @@ export async function syncPinterestPinAnalytics(params: {
       await reclassifyPinterestPins(params.accountId, settings.ownedDomains);
     }
     const isInitialBackfill = !analyticsState.backfillCompletedAt;
-    const analyticsDue = isInitialBackfill
+    const analyticsDue = params.dueBefore
+      ? { OR: [{ lastAnalyticsSyncAt: null }, { lastAnalyticsSyncAt: { lt: new Date(params.dueBefore) } }] }
+      : isInitialBackfill
       ? { lastAnalyticsSyncAt: null }
       : { OR: [{ lastAnalyticsSyncAt: null }, { lastAnalyticsSyncAt: { lt: cutoff } }] };
     const pins = await prisma.growthPinterestPin.findMany({
@@ -416,12 +425,13 @@ export async function syncPinterestPinAnalytics(params: {
         : [{ analyticsPriorityAt: { sort: "desc", nulls: "last" } } as const,
            { lastAnalyticsSyncAt: { sort: "asc", nulls: "first" } } as const,
            { publishedAt: "desc" } as const],
-      take: params.maintenanceBounded ? 1 : PINTEREST_PIN_REQUESTS_PER_JOB,
+      take: params.maintenanceBounded ? Math.max(1, Math.min(params.maxPins ?? 1, 200)) : PINTEREST_PIN_REQUESTS_PER_JOB,
       select: { id: true, pinterestPinId: true },
     });
     let processed = 0;
     let lastRateLimit: PinterestRateLimitMetadata = { limit: null, remaining: null, reset: null };
     for (const pin of pins) {
+      if (params.deadlineAt && Date.now() > params.deadlineAt) break;
       let response: Awaited<ReturnType<typeof getPinterestPinAnalytics>>;
       try { response = await getPinterestPinAnalytics({ ...params, pinterestPinId: pin.pinterestPinId }); }
       catch (error) {

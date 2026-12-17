@@ -3,6 +3,7 @@ import os from "node:os";
 import { GrowthActivityActorKind, GrowthJobType, GrowthPinterestApiEnvironment, GrowthPinterestConnectionStatus, Prisma } from "@prisma/client";
 import { recordGrowthActivity } from "@/lib/growth/activity";
 import { countBlockingGrowthJobs } from "@/lib/growth/operations/approved-publication-queue";
+import { PinterestGlobalBudgetBlocked } from "@/lib/growth/pinterest/global-budget";
 import { syncPinterestPinAnalytics, syncPinterestPinInventory } from "@/lib/growth/pinterest/analytics";
 import { prisma } from "@/lib/prisma";
 import { completedUtcAnalyticsWindow } from "./growth-daily-account-analytics";
@@ -15,6 +16,14 @@ const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 const HOURLY_RESERVE_LIMIT = 450;
 const DAILY_RESERVE_LIMIT = 5000;
+// Pin analytics needs one Pinterest GET per Pin. Seven slots of 80 cover ~560
+// Pins a day, which is more than the ~480 eligible Pins, so every Pin of every
+// account is refreshed daily (oldest first) and a missed slot is caught up by
+// the next one. Observed gap-recovery volume was 400-670 GETs a day.
+export const PIN_ANALYTICS_PER_SLOT = 80;
+// The launcher kills a run after 180s; stop reading Pins well before that.
+const PIN_ANALYTICS_MAX_MS = 120_000;
+const PIN_ANALYTICS_REFRESH_AGE_MS = 20 * HOUR_MS;
 export function assertPinMaintenanceRuntime(
   env: Record<string, string | undefined>, deployed: string,
   identity: { username: string; uid: number; cwd: string; node: string },
@@ -69,8 +78,9 @@ export function chooseMaintenanceKind(state: {
 }
 
 /** Fail-closed, one scoped job per permitted UTC slot. No generic queue sweep.
- * Publisher and account analytics retain headroom under the 4/hour, 16/day
- * shared durable Pinterest transport budget.
+ * Each slot makes at most one inventory GET plus PIN_ANALYTICS_PER_SLOT Pin
+ * analytics GETs, leaving headroom for the publisher and account analytics under
+ * the shared durable Pinterest transport budget.
  */
 export async function runBoundedPinMaintenance(now = new Date()) {
   if (!Number.isFinite(now.getTime()) ||
@@ -112,9 +122,11 @@ export async function runBoundedPinMaintenance(now = new Date()) {
       account.accessTokenExpiresAt.getTime() > now.getTime() + 20 * 60_000 &&
       !(account.refreshTokenExpiresAt && account.refreshTokenExpiresAt <= now));
     if (ready.length === 0) throw Error("PIN_MAINTENANCE_ACCOUNT_NOT_READY");
-    // One Pinterest GET per slot: inventory work first, then the account
-    // whose Pin metrics are the oldest; a never-synced account goes first.
+    // At most one inventory GET per slot (stalest inventory first), followed by
+    // the Pin analytics pass over every account, oldest metrics first.
     let selected: { id: string; kind: GrowthJobType; rank: number } | null = null;
+    // Pin analytics also runs in every slot, for all accounts, oldest first.
+    const analyticsOrder: { id: string; rank: number }[] = [];
     for (const account of ready) {
       const state = await tx.growthPinterestAnalyticsState.findUnique({
         where: { accountId: account.id },
@@ -127,6 +139,10 @@ export async function runBoundedPinMaintenance(now = new Date()) {
       const kind = state
         ? chooseMaintenanceKind(state, eligible, now)
         : GrowthJobType.PINTEREST_PIN_INVENTORY_SYNC;
+      if (state && eligible > 0) {
+        analyticsOrder.push({ id: account.id,
+          rank: state.lastPinAnalyticsSyncAt?.getTime() ?? 0 });
+      }
       if (!kind) continue;
       const inventory = kind === GrowthJobType.PINTEREST_PIN_INVENTORY_SYNC;
       const rank = (inventory ? 0 : 1e15) + (inventory
@@ -136,8 +152,8 @@ export async function runBoundedPinMaintenance(now = new Date()) {
         selected = { id: account.id, kind, rank };
       }
     }
-    if (!selected) return { status: "SKIPPED_NO_PINS" as const };
-    const account = { id: selected.id };
+    if (!selected && analyticsOrder.length === 0) return { status: "SKIPPED_NO_PINS" as const };
+    const account = { id: (selected ?? { id: analyticsOrder[0].id }).id };
     // Durable slot reservation is committed before network access. If the
     // process crashes, the slot is not retried and NO GrowthJob is stranded.
     const previous = await tx.growthActivity.count({
@@ -163,25 +179,51 @@ export async function runBoundedPinMaintenance(now = new Date()) {
       actorKind: GrowthActivityActorKind.SYSTEM,
       entityType: "GrowthPinterestAccount", entityId: account.id,
       action: "PIN_MAINTENANCE_SLOT_RESERVED", correlationKey: key,
-      summary: { jobType: selected.kind, maxRequests: 1, noQueue: true },
+      summary: { jobType: selected?.kind ?? GrowthJobType.PINTEREST_PIN_ANALYTICS_SYNC,
+        maxRequests: (selected?.kind === GrowthJobType.PINTEREST_PIN_INVENTORY_SYNC ? 1 : 0) + PIN_ANALYTICS_PER_SLOT,
+        noQueue: true },
     }, tx);
-    return { status: "ADMITTED" as const, accountId: account.id, kind: selected.kind };
+    return { status: "ADMITTED" as const, accountId: account.id,
+      kind: selected?.kind ?? GrowthJobType.PINTEREST_PIN_ANALYTICS_SYNC,
+      analyticsAccounts: analyticsOrder.sort((a, b) => a.rank - b.rank).map(a => a.id) };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 12_000 });
   if (admission.status !== "ADMITTED") {
     return { status: admission.status, growth: "OFF", providerGetsMax: 0 } as const;
   }
   const params = { accountId: admission.accountId, ...range,
     runStartedAt: now.toISOString(), maintenanceBounded: true };
-  if (admission.kind === GrowthJobType.PINTEREST_PIN_INVENTORY_SYNC) {
-    await syncPinterestPinInventory(params);
-  } else {
-    await syncPinterestPinAnalytics({ ...params, batch: 0, relevancePrepared: true });
+  const inventory = admission.kind === GrowthJobType.PINTEREST_PIN_INVENTORY_SYNC;
+  if (inventory) await syncPinterestPinInventory(params);
+  // Analytics pass: up to PIN_ANALYTICS_PER_SLOT Pins, stalest account first.
+  // A failing account never blocks the others; a budget/rate-limit stop ends
+  // the pass cleanly and the next slot continues with the oldest Pins.
+  let budget = PIN_ANALYTICS_PER_SLOT;
+  let processed = 0;
+  let firstError: unknown = null;
+  const dueBefore = new Date(now.getTime() - PIN_ANALYTICS_REFRESH_AGE_MS).toISOString();
+  for (const accountId of admission.analyticsAccounts) {
+    if (budget <= 0) break;
+    try {
+      const result = await syncPinterestPinAnalytics({ ...params, accountId,
+        batch: 0, relevancePrepared: true, maxPins: budget, dueBefore,
+        deadlineAt: now.getTime() + PIN_ANALYTICS_MAX_MS });
+      processed += result.processed;
+      budget -= Math.max(result.processed, 0);
+      // Fewer Pins than asked while some are still due means Pinterest's rate
+      // limit asked us to stop: leave the rest to the next slot.
+      if (result.processed < Math.min(budget + result.processed, 200) && result.remaining > 0) break;
+    } catch (error) {
+      if (error instanceof PinterestGlobalBudgetBlocked) break;
+      firstError ??= error;
+    }
   }
+  if (firstError && processed === 0 && !inventory) throw firstError;
   await recordGrowthActivity({
     actorKind: GrowthActivityActorKind.SYSTEM,
     entityType: "GrowthPinterestAccount", entityId: admission.accountId,
     action: "PIN_MAINTENANCE_COMPLETED", correlationKey: key,
-    summary: { jobType: admission.kind, maxRequests: 1, noQueue: true },
+    summary: { jobType: admission.kind, maxRequests: (inventory ? 1 : 0) + PIN_ANALYTICS_PER_SLOT,
+      pinsRefreshed: processed, noQueue: true },
   });
   const [settings, blocking] = await Promise.all([
     prisma.growthSettings.findUnique({ where: { id: "global" },
@@ -194,7 +236,8 @@ export async function runBoundedPinMaintenance(now = new Date()) {
   }
   return { status: admission.kind === GrowthJobType.PINTEREST_PIN_INVENTORY_SYNC
     ? "INVENTORY_SUCCEEDED" : "PIN_SUCCEEDED",
-    growth: "OFF", providerGetsMax: 1 } as const;
+    growth: "OFF",
+    providerGetsMax: (inventory ? 1 : 0) + PIN_ANALYTICS_PER_SLOT } as const;
 }
 
 async function main() {
