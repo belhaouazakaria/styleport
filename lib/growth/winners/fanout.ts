@@ -30,7 +30,20 @@ export type FanoutDeps = {
   generate?: (p: { accountId: string; translatorId: string }) => Promise<{ candidateId: string | null }>;
   notify?: (message: string) => Promise<boolean>;
 };
-export type FanoutItem = { accountId: string; account: string; outcome: "BOOKED" | "ALREADY_BOOKED" | "CANDIDATE_READY" | "SKIPPED_NOT_ELIGIBLE" | "SKIPPED_EXISTING_PIN" | "GENERATION_FAILED"; scheduledAt?: string };
+export type FanoutItem = { accountId: string; account: string; outcome: "BOOKED" | "ALREADY_BOOKED" | "CANDIDATE_READY" | "SKIPPED_NOT_ELIGIBLE" | "SKIPPED_EXISTING_PIN" | "SKIPPED_SOURCE_ACCOUNT" | "GENERATION_FAILED"; scheduledAt?: string };
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Accounts that already have a Pin pointing at this translator (the winner's own account, or a hand-made Pin):
+ * the winner is posted to the OTHER accounts only. */
+async function accountsAlreadyPromoting(slug: string): Promise<Set<string>> {
+  const rows = await prisma.growthPinterestPin.findMany({
+    where: { destinationUrl: { contains: "/translators/" + slug } },
+    select: { accountId: true, destinationUrl: true }, take: 200,
+  });
+  const exact = new RegExp("/translators/" + escapeRegExp(slug) + "(?:[/?#]|$)");
+  return new Set(rows.filter(r => exact.test(r.destinationUrl ?? "")).map(r => r.accountId));
+}
 
 const asRow = (value: unknown): FanoutRow | null =>
   value && typeof value === "object" && !Array.isArray(value) ? value as FanoutRow : null;
@@ -77,6 +90,7 @@ export async function runWinnerFanout(
   const items: FanoutItem[] = [];
   const accounts = await eligibleAccounts();
   const rows = await listFanoutRows();
+  const promoting = await accountsAlreadyPromoting(translator.slug);
   // Slots already booked for each account (any winner) stay reserved, so two winners never share one.
   const reserved = new Map<string, { scheduledAt: Date }[]>();
   for (const row of rows) {
@@ -86,6 +100,7 @@ export async function runWinnerFanout(
   for (const account of accounts) {
     const base = { accountId: account.id, account: account.username };
     if (!account.activeRole || account.boards === 0) { items.push({ ...base, outcome: "SKIPPED_NOT_ELIGIBLE" }); continue; }
+    if (promoting.has(account.id)) { items.push({ ...base, outcome: "SKIPPED_SOURCE_ACCOUNT" }); continue; }
     const key = fanoutKey(translator.id, account.id);
     let row = asRow((await prisma.appSetting.findUnique({ where: { key } }))?.value);
     if (!row) {
@@ -129,9 +144,16 @@ export async function runWinnerFanout(
   }
   const booked = items.filter(i => i.outcome === "BOOKED");
   if (booked.length && deps.notify) {
+    const skipNote: Record<string, string> = {
+      SKIPPED_SOURCE_ACCOUNT: "already has a Pin for this translator (the winner)",
+      SKIPPED_EXISTING_PIN: "already has a Pin queued for this translator",
+      SKIPPED_NOT_ELIGIBLE: "no free slot or board yet, retried every hour",
+    };
+    const skipped = items.filter(i => skipNote[i.outcome]);
     await deps.notify(
       `SayTwist winner Pins booked for "${translator.name}"\n` +
       booked.map(i => `- ${i.account}: next slot ${i.scheduledAt!.slice(0, 16).replace("T", " ")} UTC (needs your approval)`).join("\n") +
+      (skipped.length ? "\nNot booked:\n" + skipped.map(i => `- ${i.account}: ${skipNote[i.outcome]}`).join("\n") : "") +
       `\nTranslator: ${translator.slug}`).catch(() => false);
   }
   return items;
