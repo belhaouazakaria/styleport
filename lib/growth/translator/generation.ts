@@ -171,6 +171,7 @@ export class OpenAITranslatorGenerationProvider implements TranslatorGenerationP
         "Preserve meaning, facts, and intent. Never invent factual claims.",
         "The systemPrompt or promptInstructions you write MUST literally contain this sentence: \"Preserve the original meaning, facts, and intent of the text.\" Quality validation rejects any translator whose prompt lacks it.",
         "Prompt quality: never list catchphrases as a checklist. You may name at most 3 optional flavor phrases, and the prompt MUST say each is used at most once or twice per output and never as a default opener. Describe the voice by rhythm, attitude and word choice instead. Include two short input and output examples in promptInstructions that do not start with the same phrase.",
+        "Hard length limits that are validated: seoTitle 25 to 75 characters, seoDescription 70 to 170 characters (count them, never exceed 170), editorial about and whatItDoes at least 80 characters each, at least 2 editorial examples and 2 FAQ entries.",
         "Use 1 to 4 useful modes, specific examples, complete editorial content, and strong SEO without stuffing.",
         "Use playful, funny, or witty language unless the grounded concept requires another tone.",
         "Do not use em dashes, HTML, URLs, placeholder text, or markdown.",

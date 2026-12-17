@@ -24,6 +24,8 @@ export type WinnerDeps = {
   readPinLink?: (p: { accountId: string; pinterestPinId: string }) => Promise<string | null>;
   /** Owner notification (Telegram/admin). Must not throw secrets. */
   notify: (message: string) => Promise<boolean>;
+  /** Why activation was refused, used for the owner alert when a winner translator stays inactive. */
+  activationBlockReason?: (translatorId: string) => string | null;
   /** When true the Pin link is edited through Pinterest. Default false: only tell the owner what to change. */
   autoEditLink?: boolean;
   /** Called once when a winner's translator is live and its Pin hand-off (notice or swap) just happened. Must not throw. */
@@ -199,9 +201,17 @@ export async function runWinnerSwap(deps: WinnerDeps, opts: { dryRun?: boolean; 
         translator.isActive = await deps.activateTranslator(translator.id);
       }
       if (!translator.isActive) {
+        const why = deps.activationBlockReason?.(translator.id) ?? null;
         await ledgerUpdate(ledger.id, {
           translatorId: translator.id, translatorSlug: translator.slug, status: "TRANSLATOR_READY",
-          lastErrorCode: "TRANSLATOR_NOT_ACTIVE" });
+          lastErrorCode: "TRANSLATOR_NOT_ACTIVE", ...(why ? { lastErrorDetail: why.slice(0, 300) } : {}) });
+        if (!ledger.activationBlockedNotifiedAt) {
+          // Never wait silently: a winner translator that cannot go live needs the owner now.
+          const sent = await deps.notify(
+            `SayTwist winner Pin needs attention: translator "${translator.slug}" was created for "${(c.title || key).slice(0, 80)}" ` +
+            `(${c.accountName ?? "account"}, ${c.impressions} impressions) but cannot go live yet: ${why ?? "activation checks failed"}.`).catch(() => false);
+          if (sent) await ledgerUpdate(ledger.id, { activationBlockedNotifiedAt: now.toISOString() });
+        }
         result.items.push({ ...base, outcome: "WAITING_FOR_ACTIVATION", translatorSlug: translator.slug }); continue;
       }
 

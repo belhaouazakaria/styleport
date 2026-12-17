@@ -146,6 +146,17 @@ describe("Translator quality and versioning", () => {
     expect(result.valid).toBe(true);
     expect(result.changedFields.length).toBeGreaterThan(0);
   });
+  it("publishableSeo rejects an over-long SEO description that activation would refuse", () => {
+    const long = { ...input(), seoTitle: "Gen Z Flirting Translator for Playful Messages", seoDescription: "x".repeat(171) };
+    const ok = { ...long, seoDescription: "Rewrite messages into playful Gen Z flirting without changing what you meant to say at all." };
+    const opts = { activeCategoryIds: new Set(["cat-funny"]), publishableSeo: true };
+    const bad = validateTranslatorQuality(long, opts);
+    expect(bad.diagnostics.map((d) => d.code)).toContain("SEO_DESCRIPTION_LENGTH");
+    expect(validateTranslatorQuality(long, { activeCategoryIds: new Set(["cat-funny"]) }).diagnostics.map((d) => d.code)).not.toContain("SEO_DESCRIPTION_LENGTH");
+    const good = validateTranslatorQuality(ok, opts).diagnostics.map((d) => d.code);
+    expect(good).not.toContain("SEO_DESCRIPTION_LENGTH");
+    expect(good).not.toContain("SEO_TITLE_LENGTH");
+  });
   it.each([
     ["duplicate mode", () => ({ ...input(), modes: [...input().modes, input().modes[0]] }), "DUPLICATE_MODE"],
     ["duplicate example", () => ({ ...input(), examples: [...input().examples, input().examples[0]] }), "DUPLICATE_EXAMPLE"],

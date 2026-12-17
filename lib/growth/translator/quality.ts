@@ -58,7 +58,7 @@ function comparable(input: TranslatorUpsertInput) {
 
 export function validateTranslatorQuality(
   input: TranslatorUpsertInput,
-  options: { activeCategoryIds: Set<string>; previous?: TranslatorUpsertInput | null } = { activeCategoryIds: new Set() },
+  options: { activeCategoryIds: Set<string>; previous?: TranslatorUpsertInput | null; publishableSeo?: boolean } = { activeCategoryIds: new Set() },
 ): TranslatorQualityResult {
   const diagnostics: QualityDiagnostic[] = [];
   const parsed = translatorUpsertSchema.safeParse(input);
@@ -76,6 +76,18 @@ export function validateTranslatorQuality(
   if (input.modes.length < 1 || input.modes.length > 4) diagnostics.push({ code: "MODE_COUNT_INVALID", path: "modes", message: "Growth translators require 1 to 4 modes." });
   if (!input.editorial?.lists?.length || !input.editorial.examples?.length || !input.editorial.faq?.length) {
     diagnostics.push({ code: "EDITORIAL_INCOMPLETE", path: "editorial", message: "A complete generated editorial pack is required." });
+  }
+  if (options.publishableSeo) {
+    // The same limits the winner/auto publishers enforce before activation. Failing here sends the
+    // draft to the repair attempt instead of leaving a translator that can never go live.
+    const seoTitleLength = (input.seoTitle || "").trim().length;
+    const seoDescriptionLength = (input.seoDescription || "").trim().length;
+    if (seoTitleLength < 25 || seoTitleLength > 75) diagnostics.push({ code: "SEO_TITLE_LENGTH", path: "seoTitle", message: `SEO title must be 25 to 75 characters (got ${seoTitleLength}).` });
+    if (seoDescriptionLength < 70 || seoDescriptionLength > 170) diagnostics.push({ code: "SEO_DESCRIPTION_LENGTH", path: "seoDescription", message: `SEO description must be 70 to 170 characters (got ${seoDescriptionLength}).` });
+    if ((input.editorial?.about || "").trim().length < 80) diagnostics.push({ code: "EDITORIAL_ABOUT_SHORT", path: "editorial.about", message: "Editorial about must be at least 80 characters." });
+    if ((input.editorial?.whatItDoes || "").trim().length < 80) diagnostics.push({ code: "EDITORIAL_WHAT_IT_DOES_SHORT", path: "editorial.whatItDoes", message: "Editorial whatItDoes must be at least 80 characters." });
+    if ((input.editorial?.examples?.length ?? 0) < 2) diagnostics.push({ code: "EDITORIAL_EXAMPLES_FEW", path: "editorial.examples", message: "At least 2 editorial examples are required." });
+    if ((input.editorial?.faq?.length ?? 0) < 2) diagnostics.push({ code: "EDITORIAL_FAQ_FEW", path: "editorial.faq", message: "At least 2 FAQ entries are required." });
   }
   const prompt = `${input.promptSystem} ${input.promptInstructions}`.toLowerCase();
   if (!/(transform|rewrite|convert|translate)/.test(prompt)) diagnostics.push({ code: "PURPOSE_UNCLEAR", path: "promptSystem", message: "Prompt must state a clear transformation purpose." });
