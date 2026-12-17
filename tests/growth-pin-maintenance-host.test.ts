@@ -64,3 +64,11 @@ describe("12th Pin maintenance timer opt-in safety contract", () => {
     expect(alert).toContain("24 * 60 * 60 * 1000");
   });
 });
+
+describe("launcher output contract", () => {
+  it("accepts a bounded batch of Pinterest reads from a successful run", async () => {
+    const launcher = (await import("node:fs")).readFileSync("workers/growth-pin-maintenance-launch.cjs", "utf8");
+    expect(launcher).toContain("PROVIDER_GET_MAX=(0|[1-9][0-9]{0,2})");
+    expect(launcher).toContain('matches[2] !== "0" : matches[2] === "0"');
+  });
+});

@@ -102,9 +102,9 @@ function run() {
     });
   const output = (child.stdout || "").trim();
   const lines = output.split("\n");
-  const matches = /^(?:GROWTH_PIN_MAINTENANCE=(INVENTORY_SUCCEEDED|PIN_SUCCEEDED|SKIPPED_BUSY|SKIPPED_NO_PINS|SKIPPED_BUDGET|ALREADY_ATTEMPTED)\nGROWTH_PIN_MAINTENANCE_GROWTH=OFF\nGROWTH_PIN_MAINTENANCE_PROVIDER_GET_MAX=(0|1)\nGROWTH_PIN_MAINTENANCE_PROVIDER_WRITES=0\nGROWTH_PIN_MAINTENANCE_AI_CALLS=0)$/.exec(output);
+  const matches = /^(?:GROWTH_PIN_MAINTENANCE=(INVENTORY_SUCCEEDED|PIN_SUCCEEDED|SKIPPED_BUSY|SKIPPED_NO_PINS|SKIPPED_BUDGET|ALREADY_ATTEMPTED)\nGROWTH_PIN_MAINTENANCE_GROWTH=OFF\nGROWTH_PIN_MAINTENANCE_PROVIDER_GET_MAX=(0|[1-9][0-9]{0,2})\nGROWTH_PIN_MAINTENANCE_PROVIDER_WRITES=0\nGROWTH_PIN_MAINTENANCE_AI_CALLS=0)$/.exec(output);
   const successful = matches &&
-    (matches[1].endsWith("_SUCCEEDED") ? matches[2] === "1" : matches[2] === "0");
+    (matches[1].endsWith("_SUCCEEDED") ? matches[2] !== "0" : matches[2] === "0");
   if (child.status !== 0 || child.error || lines.length !== 5 || !successful) {
     throw Error("PIN_MAINTENANCE_CHILD_BLOCKED");
   }
