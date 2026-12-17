@@ -20,7 +20,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: {
   growthSettings: { findUnique: m.settings },
 } }));
 import { assertPinMaintenanceRuntime, chooseMaintenanceKind,
-  runBoundedPinMaintenance } from "@/workers/growth-pin-maintenance";
+  PIN_ANALYTICS_PER_SLOT, runBoundedPinMaintenance } from "@/workers/growth-pin-maintenance";
 
 const sha = "a".repeat(40);
 const now = new Date("2026-11-12T10:45:01.000Z");
@@ -107,7 +107,7 @@ describe("crash-safe, queue-free maintenance tick", () => {
     m.activityCount.mockResolvedValue(0);
     m.audit.mockResolvedValue({});
     m.inventory.mockResolvedValue({ complete: true, pages: 1, pins: 237 });
-    m.metrics.mockResolvedValue({ processed: 1, remaining: 225, complete: false });
+    m.metrics.mockResolvedValue({ processed: 80, remaining: 146, complete: false });
     m.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb({
       $queryRaw: m.lock,
       growthSettings: { findUnique: m.settings },
@@ -117,14 +117,15 @@ describe("crash-safe, queue-free maintenance tick", () => {
       growthActivity: { count: m.activityCount },
     }));
   });
-  it("commits one immutable request reservation before reading one Pin", async () => {
+  it("commits one immutable request reservation before reading a bounded Pin batch", async () => {
     await expect(runBoundedPinMaintenance(now)).resolves.toEqual({
-      status: "PIN_SUCCEEDED", growth: "OFF", providerGetsMax: 1,
+      status: "PIN_SUCCEEDED", growth: "OFF", providerGetsMax: PIN_ANALYTICS_PER_SLOT,
     });
     expect(m.metrics).toHaveBeenCalledOnce();
     expect(m.metrics).toHaveBeenCalledWith(expect.objectContaining({
       accountId: "account123", maintenanceBounded: true, batch: 0, relevancePrepared: true,
-      startDate: "2026-10-15", endDate: "2026-11-11",
+      startDate: "2026-10-15", endDate: "2026-11-11", maxPins: PIN_ANALYTICS_PER_SLOT,
+      dueBefore: "2026-11-11T14:45:01.000Z", deadlineAt: now.getTime() + 120_000,
     }));
     expect(m.inventory).not.toHaveBeenCalled();
     expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({
@@ -134,16 +135,16 @@ describe("crash-safe, queue-free maintenance tick", () => {
     expect(m.audit.mock.invocationCallOrder[0]).toBeLessThan(
       m.metrics.mock.invocationCallOrder[0]);
   });
-  it("resumes inventory with one page and no queued continuation", async () => {
+  it("resumes inventory with one page, no queued continuation, then still refreshes Pin metrics", async () => {
     m.state.mockResolvedValue({ ...state(), inventoryBookmark: "opaque" });
     await expect(runBoundedPinMaintenance(now)).resolves.toMatchObject({
-      status: "INVENTORY_SUCCEEDED", providerGetsMax: 1,
+      status: "INVENTORY_SUCCEEDED", providerGetsMax: 1 + PIN_ANALYTICS_PER_SLOT,
     });
     expect(m.inventory).toHaveBeenCalledOnce();
     expect(m.inventory).toHaveBeenCalledWith(expect.objectContaining({
       accountId: "account123", maintenanceBounded: true,
     }));
-    expect(m.metrics).not.toHaveBeenCalled();
+    expect(m.metrics).toHaveBeenCalledOnce();
   });
   it("skips busy queue, previously reserved slots and insufficient quota headroom", async () => {
     m.blocking.mockResolvedValueOnce(1);
@@ -183,11 +184,26 @@ describe("crash-safe, queue-free maintenance tick", () => {
       lastPinAnalyticsSyncAt: new Date(where.accountId === "account456"
         ? "2026-11-11T00:00:00Z" : "2026-11-12T06:00:00Z"),
     }));
+    m.metrics.mockResolvedValue({ processed: 30, remaining: 0, complete: true });
     await expect(runBoundedPinMaintenance(now)).resolves.toMatchObject({
-      status: "PIN_SUCCEEDED", providerGetsMax: 1,
+      status: "PIN_SUCCEEDED",
     });
-    expect(m.metrics).toHaveBeenCalledOnce();
-    expect(m.metrics).toHaveBeenCalledWith(expect.objectContaining({ accountId: "account456" }));
+    // Every account is covered in one slot, stalest first, sharing one budget.
+    expect(m.metrics).toHaveBeenCalledTimes(2);
+    expect(m.metrics.mock.calls[0][0]).toMatchObject({ accountId: "account456", maxPins: PIN_ANALYTICS_PER_SLOT });
+    expect(m.metrics.mock.calls[1][0]).toMatchObject({ accountId: "account123", maxPins: PIN_ANALYTICS_PER_SLOT - 30 });
+  });
+  it("stops the pass when Pinterest asks us to slow down and survives one failing account", async () => {
+    const other = { ...account(), id: "account456" };
+    m.accounts.mockResolvedValue([account(), other]);
+    m.metrics.mockRejectedValueOnce(Error("one account failed"))
+      .mockResolvedValueOnce({ processed: 10, remaining: 40, complete: false });
+    await expect(runBoundedPinMaintenance(now)).resolves.toMatchObject({ status: "PIN_SUCCEEDED" });
+    expect(m.metrics).toHaveBeenCalledTimes(2);
+    m.metrics.mockReset();
+    m.metrics.mockResolvedValue({ processed: 10, remaining: 40, complete: false });
+    await expect(runBoundedPinMaintenance(new Date("2026-11-12T12:45:01.000Z"))).resolves.toMatchObject({ status: "PIN_SUCCEEDED" });
+    expect(m.metrics).toHaveBeenCalledTimes(1);
   });
   it("refreshes a stale inventory before any Pin metrics and skips unready accounts", async () => {
     const stale = { ...account(), id: "account789" };
@@ -203,7 +219,7 @@ describe("crash-safe, queue-free maintenance tick", () => {
       status: "INVENTORY_SUCCEEDED",
     });
     expect(m.inventory).toHaveBeenCalledWith(expect.objectContaining({ accountId: "account789" }));
-    expect(m.metrics).not.toHaveBeenCalled();
+    expect(m.inventory).toHaveBeenCalledOnce();
   });
   it("fails closed only when no connected account is ready", async () => {
     m.accounts.mockResolvedValue([{ ...account(), encryptedCredentials: null }]);
