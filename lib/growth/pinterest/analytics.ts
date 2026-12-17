@@ -393,6 +393,20 @@ export async function syncPinterestAccountAnalytics(params: {
 }
 
 const MAINTENANCE_PIN_PACE_MS = 1_500;
+const MAINTENANCE_QUOTA_FLOOR = 15;
+
+/** Milliseconds to wait for Pinterest's per-minute window to reset, or null
+ * when the quota is healthy (or the metadata is unusable). Batched maintenance
+ * only; the shared transport freezes all Pinterest calls once <= 5 remain. */
+export function maintenanceQuotaWaitMs(batched: boolean, meta: PinterestRateLimitMetadata) {
+  if (!batched) return null;
+  if (!meta.remaining || !meta.reset) return null;
+  const remaining = Number(meta.remaining);
+  const reset = Number(meta.reset);
+  if (!Number.isFinite(remaining) || !Number.isFinite(reset)) return null;
+  if (remaining > MAINTENANCE_QUOTA_FLOOR || reset < 0 || reset > 90) return null;
+  return (reset + 1) * 1000;
+}
 
 export async function syncPinterestPinAnalytics(params: {
   accountId: string; startDate: string; endDate: string; runStartedAt: string;
@@ -432,6 +446,7 @@ export async function syncPinterestPinAnalytics(params: {
     });
     const maintenancePaceMs = params.maintenanceBounded && (params.maxPins ?? 1) > 1 ? MAINTENANCE_PIN_PACE_MS : 0;
     let skipped = 0;
+    let quotaWait = 0;
     let processed = 0;
     let lastRateLimit: PinterestRateLimitMetadata = { limit: null, remaining: null, reset: null };
     for (const pin of pins) {
@@ -450,6 +465,11 @@ export async function syncPinterestPinAnalytics(params: {
         continue;
       }
       lastRateLimit = response.rateLimit;
+      // Quota-aware batching: when the minute's quota runs low, wait for the
+      // window to reset instead of draining it, so the shared transport never
+      // opens its 60-minute cooldown (which also blocks the publisher).
+      const quotaWaitMs = maintenanceQuotaWaitMs(maintenancePaceMs > 0, lastRateLimit);
+      if (quotaWaitMs !== null) quotaWait = quotaWaitMs;
       const rows = blockDailyMetrics(response.data);
       assertRowsInRange(rows, params.startDate, params.endDate);
       const fetchedAt = new Date();
@@ -473,6 +493,11 @@ export async function syncPinterestPinAnalytics(params: {
       });
       processed += 1;
       if (lowPinterestRateLimit(lastRateLimit)) break;
+      if (quotaWait > 0) {
+        if (params.deadlineAt && Date.now() + quotaWait > params.deadlineAt) break;
+        await new Promise(r => setTimeout(r, quotaWait));
+        quotaWait = 0;
+      }
     }
     await reconcilePinterestAnalyticsProgress(params.accountId);
     const remaining = await prisma.growthPinterestPin.count({
