@@ -11,6 +11,7 @@ const m = vi.hoisted(() => {
     },
     growthPinterestAccount: { findMany: vi.fn() },
     growthPinCandidate: { findFirst: vi.fn(async () => null) },
+    growthPinterestPin: { findMany: vi.fn(async () => [] as { accountId: string; destinationUrl: string | null }[]) },
     growthPinPublication: { findMany: vi.fn(async () => []) },
   };
   return { store, prisma };
@@ -31,9 +32,23 @@ const deps = (over: Partial<FanoutDeps> = {}): FanoutDeps => ({
   now, recommendTiming: vi.fn(async (a: string, _k: string, _n: Date, r: { scheduledAt: Date }[]) => slotFor(a, r)), notify: vi.fn(async () => true), ...over,
 });
 
-beforeEach(() => { m.store.clear(); vi.clearAllMocks(); m.prisma.growthPinterestAccount.findMany.mockResolvedValue([acct("a1"), acct("a2", "SAYTWIST_IDEAS"), acct("a3", "SAYTWIST_PLAYGROUND")]); m.prisma.growthPinCandidate.findFirst.mockResolvedValue(null); });
+beforeEach(() => { m.store.clear(); vi.clearAllMocks(); m.prisma.growthPinterestAccount.findMany.mockResolvedValue([acct("a1"), acct("a2", "SAYTWIST_IDEAS"), acct("a3", "SAYTWIST_PLAYGROUND")]); m.prisma.growthPinCandidate.findFirst.mockResolvedValue(null); m.prisma.growthPinterestPin.findMany.mockResolvedValue([]); });
 
 describe("runWinnerFanout", () => {
+  it("never books the winner's own account (it already has the Pin), only the other accounts", async () => {
+    m.prisma.growthPinterestPin.findMany.mockResolvedValue([{ accountId: "a1", destinationUrl: "https://anythingtranslate.com/translators/shy-anime-translator/" }]);
+    const d = deps();
+    const items = await runWinnerFanout(tr, d);
+    expect(items.map(i => i.outcome)).toEqual(["SKIPPED_SOURCE_ACCOUNT", "BOOKED", "BOOKED"]);
+    expect([...m.store.keys()].some(k => k.endsWith(".a1"))).toBe(false);
+    const msg = String((d.notify as ReturnType<typeof vi.fn>).mock.calls[0][0]);
+    expect(msg).toContain("ua2"); expect(msg).toContain("ua3");
+    expect(msg).toContain("ua1: already has a Pin");
+  });
+  it("a longer slug that merely starts with this slug is not the same translator", async () => {
+    m.prisma.growthPinterestPin.findMany.mockResolvedValue([{ accountId: "a1", destinationUrl: "https://x.com/translators/shy-anime-translator-extra/" }]);
+    expect((await runWinnerFanout(tr, deps())).map(i => i.outcome)).toEqual(["BOOKED", "BOOKED", "BOOKED"]);
+  });
   it("books one place per connected account and notifies once", async () => {
     const d = deps();
     const items = await runWinnerFanout(tr, d);

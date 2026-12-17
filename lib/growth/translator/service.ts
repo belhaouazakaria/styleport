@@ -531,7 +531,7 @@ async function executeTranslatorDecisionAttempt(
   const winnerName = prepared.decision.type === GrowthDecisionType.CREATE_TRANSLATOR ? exactWinnerName(prepared.decision.evidence) : null;
   if (winnerName) input = { ...input, name: winnerName };
   const activeCategoryIds = new Set(allCategories.filter((item) => item.isActive && !item.archivedAt).map((item) => item.id));
-  let quality = validateTranslatorQuality(input, { activeCategoryIds, previous: prepared.current ? snapshotToTranslatorInput(prepared.current.snapshot) : null });
+  let quality = validateTranslatorQuality(input, { activeCategoryIds, publishableSeo: true, previous: prepared.current ? snapshotToTranslatorInput(prepared.current.snapshot) : null });
   if (!quality.valid) {
     if (repairAttempted) {
       await recordQualityDiagnostics(decisionId, quality.diagnostics);
@@ -548,7 +548,7 @@ async function executeTranslatorDecisionAttempt(
       category = repairedCategory;
       input = mergeOperationalFields(draftToTranslatorInput({ draft: generated.draft, categoryIds: [repairedCategory.category.id], primaryCategoryId: repairedCategory.category.id }), prepared.current?.snapshot || null, repairedCategory.category.id);
       if (winnerName) input = { ...input, name: winnerName };
-      quality = validateTranslatorQuality(input, { activeCategoryIds, previous: prepared.current ? snapshotToTranslatorInput(prepared.current.snapshot) : null });
+      quality = validateTranslatorQuality(input, { activeCategoryIds, publishableSeo: true, previous: prepared.current ? snapshotToTranslatorInput(prepared.current.snapshot) : null });
     } catch (error) {
       if (error instanceof GrowthBudgetBlockedError) throw error;
       await updateFailure(decisionId, GrowthDecisionStatus.FAILED_TERMINAL, "QUALITY_REPAIR_FAILED");
@@ -656,7 +656,7 @@ async function executeTranslatorDecisionAttempt(
       if (["EXACT_DUPLICATE", "NEAR_DUPLICATE"].includes(currentDuplicate.classification)) {
         throw new ExecutionBlockedError(GrowthDecisionStatus.WAITING_DATA, DECISION_REASON.DUPLICATE_CREATE_BLOCKED);
       }
-      const finalQuality = validateTranslatorQuality(input, { activeCategoryIds: new Set(safeCategories.map((item) => item.id)) });
+      const finalQuality = validateTranslatorQuality(input, { activeCategoryIds: new Set(safeCategories.map((item) => item.id)), publishableSeo: true });
       if (!finalQuality.valid) throw new ExecutionBlockedError(GrowthDecisionStatus.FAILED_TERMINAL, "QUALITY_CHANGED_BEFORE_APPLY");
       const created = await tx.translator.create({
         data: {

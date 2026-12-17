@@ -125,6 +125,16 @@ describe("runWinnerSwap", () => {
     d.activateTranslator.mockResolvedValue(true);
     expect((await runWinnerSwap(d)).items[0].outcome).toBe("SWAPPED");
   });
+  it("alerts the owner once, with the reason, when a winner translator cannot be activated", async () => {
+    m.candidates.mockResolvedValue([cand()]); m.translators.mockResolvedValue([{ ...active[0], isActive: false }]);
+    const d = { ...deps(), activationBlockReason: vi.fn(() => "SEO/editorial limits not met (seoDescription 219/70-170)") };
+    d.activateTranslator.mockResolvedValue(false);
+    await runWinnerSwap(d);
+    expect(d.notify).toHaveBeenCalledTimes(1);
+    expect(String(d.notify.mock.calls[0][0])).toContain("seoDescription 219/70-170");
+    await runWinnerSwap(d);
+    expect(d.notify).toHaveBeenCalledTimes(1); // no hourly repeat
+  });
   it("dry run writes nothing", async () => {
     m.candidates.mockResolvedValue([cand()]); m.translators.mockResolvedValue(active);
     const d = deps();

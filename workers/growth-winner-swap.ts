@@ -1,6 +1,6 @@
 import { getPinterestPinLink, updatePinterestPinLink } from "@/lib/growth/pinterest/api";
 import { queueWinnerSwapDiscordNotice } from "@/lib/growth/winners/notify";
-import { activateWinnerTranslator } from "@/lib/growth/winners/activate";
+import { activateWinnerTranslator, winnerActivationBlockReason } from "@/lib/growth/winners/activate";
 import { runWinnerSwap } from "@/lib/growth/winners/swap";
 import { prisma } from "@/lib/prisma";
 
@@ -16,7 +16,7 @@ async function main() {
   const dryRun = process.argv.includes("--dry-run");
   try {
     const result = await runWinnerSwap({
-      activateTranslator: activateWinnerTranslator,
+      activateTranslator: activateWinnerTranslator, activationBlockReason: winnerActivationBlockReason,
       updatePinLink: updatePinterestPinLink,
       readPinLink: getPinterestPinLink,
       notify,

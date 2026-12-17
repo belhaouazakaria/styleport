@@ -4,7 +4,7 @@ import { GrowthJobType } from "@prisma/client";
 import { fanoutDeps, retryOpenFanouts } from "@/workers/growth-winner-fanout";
 import { runWinnerFanout, type FanoutDeps } from "@/lib/growth/winners/fanout";
 import { isWinnerDecisionEvidence } from "@/lib/growth/economics/content-quotas";
-import { activateWinnerTranslator } from "@/lib/growth/winners/activate";
+import { activateWinnerTranslator, winnerActivationBlockReason } from "@/lib/growth/winners/activate";
 import { queueWinnerSwapDiscordNotice } from "@/lib/growth/winners/notify";
 import { checkOverduePins } from "@/lib/growth/winners/overdue";
 import { runWinnerSwap, type WinnerDeps } from "@/lib/growth/winners/swap";
@@ -75,7 +75,7 @@ async function main() {
     if (process.env.GROWTH_ROLLOUT_MODE !== "OFF") throw Error("ROLLOUT_NOT_OFF");
     const notify = async (message: string) => { try { await queueWinnerSwapDiscordNotice(message); return true; } catch { return false; } };
     const result = await runWinnerTranslatorCycle({
-      activateTranslator: activateWinnerTranslator, updatePinLink: updatePinterestPinLink, readPinLink: getPinterestPinLink, notify,
+      activateTranslator: activateWinnerTranslator, activationBlockReason: winnerActivationBlockReason, updatePinLink: updatePinterestPinLink, readPinLink: getPinterestPinLink, notify,
     }, fanoutDeps(notify));
     console.log("GROWTH_WINNER_TRANSLATOR=PASSED");
     console.log("GROWTH_WINNER_TRANSLATOR_CONSIDERED=" + result.considered);
