@@ -16,11 +16,11 @@ const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 const HOURLY_RESERVE_LIMIT = 450;
 const DAILY_RESERVE_LIMIT = 5000;
-// Pin analytics needs one Pinterest GET per Pin. Seven slots of 80 cover ~560
+// Pin analytics needs one Pinterest GET per Pin. Seven slots of 75 cover ~525
 // Pins a day, which is more than the ~480 eligible Pins, so every Pin of every
 // account is refreshed daily (oldest first) and a missed slot is caught up by
 // the next one. Observed gap-recovery volume was 400-670 GETs a day.
-export const PIN_ANALYTICS_PER_SLOT = 80;
+export const PIN_ANALYTICS_PER_SLOT = 75;
 // The launcher kills a run after 180s; stop reading Pins well before that.
 const PIN_ANALYTICS_MAX_MS = 120_000;
 const PIN_ANALYTICS_REFRESH_AGE_MS = 20 * HOUR_MS;

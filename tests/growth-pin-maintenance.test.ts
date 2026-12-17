@@ -107,7 +107,7 @@ describe("crash-safe, queue-free maintenance tick", () => {
     m.activityCount.mockResolvedValue(0);
     m.audit.mockResolvedValue({});
     m.inventory.mockResolvedValue({ complete: true, pages: 1, pins: 237 });
-    m.metrics.mockResolvedValue({ processed: 80, remaining: 146, complete: false });
+    m.metrics.mockResolvedValue({ processed: 75, remaining: 151, complete: false });
     m.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb({
       $queryRaw: m.lock,
       growthSettings: { findUnique: m.settings },
