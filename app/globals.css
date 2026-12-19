@@ -421,7 +421,11 @@ textarea.translator-textarea {
   display: none;
 }
 
-/* Ad blocker notice: the skip link fades in after the delay. */
+/* Ad blocker notice: the skip row slides open, then the link fades in. */
+.adblock-skip-row {
+  transition: grid-template-rows 0.35s ease-out;
+}
+
 .adblock-skip-in {
   animation: adblockSkipIn 0.4s ease-out both;
 }
@@ -436,6 +440,10 @@ textarea.translator-textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .adblock-skip-row {
+    transition: none;
+  }
+
   .adblock-skip-in {
     animation: none;
   }
