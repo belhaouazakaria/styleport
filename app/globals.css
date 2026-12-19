@@ -420,3 +420,23 @@ textarea.translator-textarea {
 .ad-slot:has(ins.adsbygoogle[data-ad-status="unfilled"]) {
   display: none;
 }
+
+/* Ad blocker notice: the skip link fades in after the delay. */
+.adblock-skip-in {
+  animation: adblockSkipIn 0.4s ease-out both;
+}
+
+@keyframes adblockSkipIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adblock-skip-in {
+    animation: none;
+  }
+}
