@@ -199,16 +199,19 @@ export function AdBlockNotice({ enabled, previewAllowed = false }: { enabled: bo
         >
           I turned it off ✨
         </button>
-        <div className="mt-3 min-h-10">
-          {canSkip ? (
-            <button
-              type="button"
-              onClick={skip}
-              className="adblock-skip-in min-h-10 px-3 text-sm font-semibold text-muted-ink underline-offset-4 hover:text-ink hover:underline"
-            >
-              nah, maybe later
-            </button>
-          ) : null}
+        {/* No space is kept for the skip link: the card ends under the main button, then the row slides open. */}
+        <div className={`adblock-skip-row grid ${canSkip ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+          <div className="overflow-hidden">
+            {canSkip ? (
+              <button
+                type="button"
+                onClick={skip}
+                className="adblock-skip-in mt-3 min-h-10 px-3 text-sm font-semibold text-muted-ink underline-offset-4 hover:text-ink hover:underline"
+              >
+                nah, maybe later
+              </button>
+            ) : null}
+          </div>
         </div>
       </div>
     </div>
