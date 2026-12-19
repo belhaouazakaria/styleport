@@ -8,6 +8,8 @@ import { getAppBaseUrl } from "@/lib/env";
 import { renderCustomHeadCode } from "@/lib/head-code";
 import { getAppSettings } from "@/lib/settings";
 import { PwaPrompts } from "@/components/pwa/pwa-prompts";
+import { AdBlockNotice } from "@/components/shared/adblock-notice";
+import { getAdBlockNoticeEnabled } from "@/lib/adblock-events";
 
 import "./globals.css";
 
@@ -87,7 +89,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const settings = await getAppSettings();
+  const [settings, adBlockNoticeEnabled] = await Promise.all([getAppSettings(), getAdBlockNoticeEnabled()]);
 
   return (
     <html lang="en" className={`${bodyFont.variable} ${displayFont.variable}`}>
@@ -96,6 +98,10 @@ export default async function RootLayout({
         <ToastProvider>
           <RequestTranslatorProvider>{children}</RequestTranslatorProvider>
           <PwaPrompts />
+          <AdBlockNotice
+            enabled={settings.adsEnabled && adBlockNoticeEnabled}
+            previewAllowed={process.env.NODE_ENV !== "production"}
+          />
         </ToastProvider>
       </body>
     </html>

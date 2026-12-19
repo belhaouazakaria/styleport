@@ -135,7 +135,8 @@ export async function getAppSettings(options?: { forceRefresh?: boolean }): Prom
   }
 
   const task = prisma.appSetting
-    .findMany({ where: { NOT: { key: { startsWith: "share-unlock:" } } } })
+    // Only the settings keys: the same table also holds event rows (shares, ad blocker notice).
+    .findMany({ where: { key: { in: Object.values(APP_SETTING_KEYS) } } })
     .then((rows) => {
       const value = mapRowsToSettings(rows);
       appSettingsCache = {

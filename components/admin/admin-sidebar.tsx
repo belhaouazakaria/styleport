@@ -16,6 +16,7 @@ import { BookOpen,
   ScrollText,
   Share2,
   ShieldAlert,
+  ShieldOff,
   Sparkles,
   X,
 } from "lucide-react";
@@ -43,6 +44,7 @@ const links = [
   { href: "/admin/comments", label: "Comments", icon: MessageCircleMore },
   { href: "/admin/usage-protection", label: "Usage Protection", icon: ShieldAlert },
   { href: "/admin/ads", label: "Monetization", icon: LayoutTemplate },
+  { href: "/admin/ad-blocker", label: "Ad blocker", icon: ShieldOff },
   { href: "/admin/settings", label: "Settings", icon: Cog },
   { href: "/admin/logs", label: "Logs", icon: ScrollText },
 ];
